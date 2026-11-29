@@ -89,7 +89,7 @@ function loadGis(): Promise<void> {
   });
 }
 
-export async function requestGoogleToken(clientId: string): Promise<{ accessToken: string; expiresIn: number }> {
+export async function requestGoogleToken(clientId: string, prompt: "" | "select_account" = "select_account"): Promise<{ accessToken: string; expiresIn: number }> {
   await loadGis();
   const google = window.google;
   if (!google) throw new Error("Google sign-in did not load.");
@@ -98,9 +98,9 @@ export async function requestGoogleToken(clientId: string): Promise<{ accessToke
       client_id: clientId,
       scope: GOOGLE_SCOPES,
       callback: (token) => resolve(token),
-      error_callback: (error) => reject(new Error(error.message || "Google sign-in was closed before it finished. Allow pop-ups for this site and try again.")),
+      error_callback: (error) => reject(new Error(error.message || (prompt === "" ? "Google signed you out." : "Google sign-in was closed before it finished. Allow pop-ups for this site and try again."))),
     });
-    client.requestAccessToken({ prompt: "select_account" });
+    client.requestAccessToken(prompt ? { prompt } : { prompt: "" });
   });
   if (!response.access_token) {
     throw new Error(response.error_description || response.error || "Google did not return a sign-in token.");

@@ -33,6 +33,10 @@ describe("dollarsToCents", () => {
     expect(dollarsToCents("10.5")).toBe(1050);
     expect(dollarsToCents("10.")).toBe(1000);
     expect(dollarsToCents("$1,250.25")).toBe(125025);
+    expect(dollarsToCents("$25")).toBe(2500);
+    expect(dollarsToCents("25.50")).toBe(2550);
+    expect(dollarsToCents("25,50")).toBe(2550);
+    expect(dollarsToCents("1,250")).toBe(125000);
     expect(dollarsToCents("abc")).toBeNull();
     expect(dollarsToCents("-5")).toBeNull();
     expect(dollarsToCents("10.999")).toBeNull();

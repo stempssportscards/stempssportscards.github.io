@@ -44,6 +44,18 @@ async function authed(token: string, url: string, init: RequestInit = {}): Promi
   return response;
 }
 
+function saveSignal(): AbortSignal {
+  return AbortSignal.timeout(25_000);
+}
+
+async function asSaveError(reason: unknown): Promise<never> {
+  const name = reason instanceof Error ? reason.name : "";
+  if (name === "TimeoutError" || name === "AbortError") {
+    throw new Error("Saving took too long. Check your connection and tap Save card again. Your edits are still on this screen.");
+  }
+  throw reason;
+}
+
 async function listFiles(token: string, query: string): Promise<DriveFile[]> {
   const url = new URL("https://www.googleapis.com/drive/v3/files");
   url.searchParams.set("q", query);
@@ -97,11 +109,17 @@ export async function writeJson(
 ): Promise<string> {
   const text = JSON.stringify(options.data);
   if (options.id) {
-    const response = await authed(token, `https://www.googleapis.com/upload/drive/v3/files/${options.id}?uploadType=media`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: text,
-    });
+    let response: Response;
+    try {
+      response = await authed(token, `https://www.googleapis.com/upload/drive/v3/files/${options.id}?uploadType=media`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: text,
+        signal: saveSignal(),
+      });
+    } catch (reason) {
+      return asSaveError(reason);
+    }
     if (!response.ok) throw new Error(await googleMessage(response));
     return options.id;
   }
@@ -115,11 +133,17 @@ export async function writeJson(
     text,
     "application/json",
   );
-  const response = await authed(token, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", {
-    method: "POST",
-    headers: { "Content-Type": packed.contentType },
-    body: packed.body,
-  });
+  let response: Response;
+  try {
+    response = await authed(token, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", {
+      method: "POST",
+      headers: { "Content-Type": packed.contentType },
+      body: packed.body,
+      signal: saveSignal(),
+    });
+  } catch (reason) {
+    return asSaveError(reason);
+  }
   if (!response.ok) throw new Error(await googleMessage(response));
   const json = (await response.json()) as { id: string };
   return json.id;
