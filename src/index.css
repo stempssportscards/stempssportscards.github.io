@@ -302,6 +302,10 @@ button.slim { min-height: 40px; padding: 4px 0; }
 .pill.prices { background: #1f2a14; color: var(--green); margin-bottom: 2px; }
 .pill.qty { background: var(--gold); color: #1a1406; }
 .qtyAvailable { margin: 4px 0 0; font-weight: 800; color: var(--goldLt); }
+.askingCompare, .saleGap, .soldVsAsking { color: var(--goldLt); font-weight: 700; }
+.askingCompare { margin: 8px 0 0; }
+.saleGap { display: block; font-weight: 700; }
+.soldVsAsking { margin: 0 0 12px; }
 .pill.fail { background: #3a1714; color: var(--red); margin-bottom: 2px; }
 .readAllRow { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 6px 0; }
 .priceNudge { width: 100%; display: grid; gap: 2px; text-align: left; margin: 12px 0 0; border-color: var(--goldDeep); }

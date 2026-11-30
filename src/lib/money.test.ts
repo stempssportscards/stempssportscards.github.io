@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types.ts";
-import { cardProfit, cardQuantity, centsToInput, dollarsToCents, formatCents, formatProfit, quantityError, summarize } from "./money.ts";
+import { askingGap, averageSoldVsAsking, cardProfit, cardQuantity, centsToInput, dollarsToCents, formatAskingCompare, formatCents, formatProfit, formatShelfSale, formatSoldVersusAsking, quantityError, summarize } from "./money.ts";
 
 function card(partial: Partial<Card>): Card {
   return {
@@ -126,5 +126,34 @@ describe("summarize", () => {
     expect(quantityError("1.5")).toBeTruthy();
     expect(quantityError("abc")).toBeTruthy();
     expect(quantityError("3")).toBeNull();
+  });
+});
+
+describe("sold versus asking", () => {
+  it("compares under, over, equal, and a missing asking price", () => {
+    expect(formatAskingCompare(4000, 3200)).toBe("Asked $40.00, sold $32.00: $8.00 under asking (20% under)");
+    expect(formatAskingCompare(4000, 5000)).toBe("Asked $40.00, sold $50.00: $10.00 over asking (25% over)");
+    expect(formatAskingCompare(4000, 4000)).toBe("Asked $40.00, sold $40.00: right at asking");
+    expect(formatAskingCompare(null, 3200)).toBe("No asking price recorded");
+    expect(formatAskingCompare(4000, null)).toBeNull();
+    expect(askingGap(0, 100)).toBeNull();
+    expect(formatShelfSale(4000, 3200)).toBe("Asked $40.00 · Sold $32.00 (-20%)");
+    expect(formatShelfSale(4000, 4800)).toBe("Asked $40.00 · Sold $48.00 (+20%)");
+  });
+
+  it("averages sold cards against asking, weighted by quantity", () => {
+    const percent = averageSoldVsAsking([
+      card({ id: "under", status: "sold", askingCents: 4000, soldCents: 3200, quantity: 1 }),
+      card({ id: "even", status: "sold", askingCents: 1000, soldCents: 1000, quantity: 1 }),
+      card({ id: "held", status: "for_sale", askingCents: 100, soldCents: 1, quantity: 9 }),
+    ]);
+    expect(percent).toBe(-10);
+    expect(formatSoldVersusAsking(percent)).toBe("Sold cards averaged 10% under asking");
+    expect(formatSoldVersusAsking(averageSoldVsAsking([
+      card({ id: "copies", status: "sold", askingAtSale: 4000, askingCents: 100, soldCents: 3200, quantity: 3 }),
+    ]))).toBe("Sold cards averaged 20% under asking");
+    expect(formatSoldVersusAsking(averageSoldVsAsking([
+      card({ id: "none", status: "sold", askingCents: null, soldCents: 500 }),
+    ]))).toBeNull();
   });
 });

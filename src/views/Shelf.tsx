@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatCents, formatProfit, cardProfit, cardQuantity, summarize } from "../lib/money.ts";
+import { averageSoldVsAsking, formatCents, formatProfit, formatShelfSale, formatSoldVersusAsking, cardProfit, cardQuantity, summarize } from "../lib/money.ts";
 import { filterCards, type StatusFilter } from "../lib/filter.ts";
 import { isReading, needsDetails, needsPrices, readFailed } from "../lib/drafts.ts";
 import { go } from "../lib/route.ts";
@@ -82,6 +82,9 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
           <div className="muted tiny">sold minus buy</div>
         </div>
       </section>
+      {formatSoldVersusAsking(averageSoldVsAsking(library.cards)) ? (
+        <p className="muted small soldVsAsking">{formatSoldVersusAsking(averageSoldVsAsking(library.cards))}</p>
+      ) : null}
 
       {priceCount > 0 && status !== "needs_prices" ? (
         <button type="button" className="card tap priceNudge" onClick={() => setStatus("needs_prices")}>
@@ -177,6 +180,7 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
                 <span className={`pill ${card.status}`}>{card.status === "for_sale" ? "For sale" : card.status === "sold" ? "Sold" : "Owned"}</span>
                 {cardQuantity(card) > 1 ? <span className="pill qty">x{cardQuantity(card)}</span> : null}
                 {cardQuantity(card) > 1 ? <span className={profitClass(card)}>{formatProfit(cardProfit(card), cardQuantity(card)) ?? ""}</span> : null}
+                {card.status === "sold" ? <span className="tiny saleGap">{formatShelfSale(card.askingAtSale ?? card.askingCents, card.soldCents) ?? ""}</span> : null}
               </span>
               <span className="priceCol">
                 <b>{card.status === "sold" ? formatCents(card.soldCents) : formatCents(card.askingCents ?? card.buyCents)}</b>

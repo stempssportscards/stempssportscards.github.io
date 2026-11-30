@@ -16,6 +16,8 @@ export interface Card {
   askingCents: number | null;
   soldCents: number | null;
   soldDate: string | null;
+  /** Asking price at the moment the card was marked sold. Omitted until then. */
+  askingAtSale?: number | null;
   /** Copies of this same card. Omitted on older cards; readers treat that as 1. */
   quantity?: number;
   status: CardStatus;
@@ -68,6 +70,7 @@ export interface CardInput {
   askingCents: number | null;
   soldCents: number | null;
   soldDate: string | null;
+  askingAtSale?: number | null;
   quantity: number;
   status: CardStatus;
   photo: Blob | null;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { compQuery, ebaySoldUrl, point130Url } from "../lib/comps.ts";
 import { mockIdentification, type Identification } from "../lib/gemini.ts";
 import { fileToJpeg } from "../lib/images.ts";
-import { cardProfit, cardQuantity, centsToInput, dollarsToCents, formatProfit, quantityError } from "../lib/money.ts";
+import { cardProfit, cardQuantity, centsToInput, dollarsToCents, formatAskingCompare, formatProfit, quantityError } from "../lib/money.ts";
 import { go } from "../lib/route.ts";
 import type { Card, CardInput, CardStatus } from "../types.ts";
 
@@ -59,6 +59,7 @@ export function CardForm({
   const [buy, setBuy] = useState(centsToInput(initial?.buyCents ?? null));
   const [asking, setAsking] = useState(centsToInput(initial?.askingCents ?? null));
   const [sold, setSold] = useState(centsToInput(initial?.soldCents ?? null));
+  const [askingAtSale, setAskingAtSale] = useState<number | null>(initial?.askingAtSale ?? (initial?.status === "sold" ? initial?.askingCents ?? null : null));
   const [soldDate, setSoldDate] = useState(dateInput(initial?.soldDate));
   const [status, setStatus] = useState<CardStatus>(initial?.status ?? "owned");
   const [banner, setBanner] = useState<string | null>(null);
@@ -205,10 +206,8 @@ export function CardForm({
     const nextBuyCents = dollarsToCents(nextBuy);
     const nextAskingCents = dollarsToCents(nextAsking);
     let nextSoldCents = dollarsToCents(nextSold);
-    // The sale price often gets typed into Asking. A sold card stores that number as the sold price.
-    if (status === "sold" && nextSoldCents == null) nextSoldCents = nextAskingCents;
     const copiesProblem = quantityError(nextQuantity);
-    const problem = copiesProblem || priceError(nextBuy) || priceError(nextAsking) || priceError(status === "sold" ? (nextSold.trim() ? nextSold : nextAsking) : nextSold);
+    const problem = copiesProblem || priceError(nextBuy) || priceError(nextAsking) || priceError(nextSold);
     if (copiesProblem) {
       showSaveError(copiesProblem);
       return;
@@ -237,8 +236,9 @@ export function CardForm({
         notes: nextNotes,
         buyCents: nextBuyCents,
         askingCents: nextAskingCents,
-        soldCents: nextSoldCents,
+        soldCents: status === "sold" ? nextSoldCents : null,
         soldDate: status === "sold" ? nextSoldDate || null : null,
+        askingAtSale: status === "sold" ? (askingAtSale ?? nextAskingCents) : null,
         quantity: Number(nextQuantity),
         status,
         photo: photoBlob,
@@ -254,8 +254,10 @@ export function CardForm({
     setStatus(next);
     if (next === "sold") {
       if (!soldDate) setSoldDate(today());
-      setSold((current) => (current.trim() ? current : asking));
+      setAskingAtSale((current) => current ?? dollarsToCents(asking));
+      return;
     }
+    setAskingAtSale(null);
   }
 
   const baseline = initialRef.current;
@@ -376,7 +378,7 @@ export function CardForm({
         <input id="asking" inputMode="decimal" autoComplete="off" value={asking} onChange={(event) => setAsking(event.target.value)} placeholder="0.00" />
       </div>
       {askingProblem ? <p className="fieldError">{askingProblem}</p> : null}
-      <p className="muted small">This is the sale price buyers see. On a sold card, it is also used if Sold price is left blank.</p>
+      <p className="muted small">This is the price buyers see while the card is for sale. Marking it sold keeps this number.</p>
 
       <p className="label">Status</p>
       <div className="chips" role="group" aria-label="Status">
@@ -402,7 +404,10 @@ export function CardForm({
             <input id="sold" inputMode="decimal" autoComplete="off" value={sold} onChange={(event) => setSold(event.target.value)} placeholder="0.00" />
           </div>
           {soldProblem ? <p className="fieldError">{soldProblem}</p> : null}
-          <p className="muted small">What it sold for. Leave it blank to use the asking price.</p>
+          {formatAskingCompare(askingAtSale ?? (askingProblem ? null : askingCents), soldProblem ? null : soldCents) ? (
+            <p className="askingCompare" data-testid="asking-compare">{formatAskingCompare(askingAtSale ?? (askingProblem ? null : askingCents), soldProblem ? null : soldCents)}</p>
+          ) : null}
+          <p className="muted small">What it sold for. The asking price stays as it was.</p>
           <label htmlFor="sold-date">Sold date</label>
           <input id="sold-date" type="date" value={soldDate} onChange={(event) => setSoldDate(event.target.value)} />
         </>

@@ -96,6 +96,63 @@ export function cardQuantity(card: { quantity?: number | null }): number {
   return readQuantity(card.quantity) ?? 1;
 }
 
+export interface AskingGap {
+  askedCents: number;
+  soldCents: number;
+  deltaCents: number;
+  percent: number;
+}
+
+/** Sold minus asking. Negative percent means it sold under the asking price. */
+export function askingGap(askedCents: number | null, soldCents: number | null): AskingGap | null {
+  if (askedCents == null || soldCents == null || !Number.isFinite(askedCents) || !Number.isFinite(soldCents) || askedCents <= 0) return null;
+  const deltaCents = soldCents - askedCents;
+  return { askedCents, soldCents, deltaCents, percent: (deltaCents / askedCents) * 100 };
+}
+
+export function formatAskingCompare(askedCents: number | null, soldCents: number | null): string | null {
+  if (soldCents == null) return null;
+  const gap = askingGap(askedCents, soldCents);
+  if (!gap) return "No asking price recorded";
+  const asked = formatCents(gap.askedCents);
+  const sold = formatCents(gap.soldCents);
+  if (gap.deltaCents === 0) return `Asked ${asked}, sold ${sold}: right at asking`;
+  const direction = gap.deltaCents < 0 ? "under" : "over";
+  const percent = Math.abs(Math.round(gap.percent));
+  return `Asked ${asked}, sold ${sold}: ${formatCents(Math.abs(gap.deltaCents))} ${direction} asking (${percent}% ${direction})`;
+}
+
+export function formatShelfSale(askedCents: number | null, soldCents: number | null): string | null {
+  const gap = askingGap(askedCents, soldCents);
+  if (!gap) return null;
+  const percent = Math.round(gap.percent);
+  const sign = percent > 0 ? "+" : "";
+  return `Asked ${formatCents(gap.askedCents)} · Sold ${formatCents(gap.soldCents)} (${sign}${percent}%)`;
+}
+
+export function averageSoldVsAsking(cards: { status: Card["status"]; askingCents: number | null; soldCents: number | null; askingAtSale?: number | null; quantity?: number | null }[]): number | null {
+  let weight = 0;
+  let weighted = 0;
+  for (const card of cards) {
+    if (card.status !== "sold") continue;
+    const gap = askingGap(card.askingAtSale ?? card.askingCents, card.soldCents);
+    if (!gap) continue;
+    const copies = cardQuantity(card);
+    weight += copies;
+    weighted += gap.percent * copies;
+  }
+  if (weight === 0) return null;
+  return weighted / weight;
+}
+
+export function formatSoldVersusAsking(percent: number | null): string | null {
+  if (percent == null || !Number.isFinite(percent)) return null;
+  const rounded = Math.round(percent);
+  if (rounded === 0) return "Sold cards averaged right at asking";
+  if (rounded < 0) return `Sold cards averaged ${Math.abs(rounded)}% under asking`;
+  return `Sold cards averaged ${rounded}% over asking`;
+}
+
 export function quantityError(raw: string): string | null {
   const trimmed = raw.trim();
   if (!/^[1-9]\d*$/.test(trimmed) || Number(trimmed) > 9999) return "Enter a whole number, 1 or more.";

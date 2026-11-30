@@ -23,6 +23,7 @@ function card(partial: Partial<Card>): Card {
     status: partial.status ?? "for_sale",
     photoShared: true,
     ...(partial.quantity != null ? { quantity: partial.quantity } : {}),
+    ...(partial.askingAtSale != null ? { askingAtSale: partial.askingAtSale } : {}),
   };
 }
 
@@ -104,6 +105,9 @@ describe("buyer catalog", () => {
     );
     expect(catalog.cards.find((item) => item.id === "many")?.quantity).toBe(3);
     expect(catalog.cards.find((item) => item.id === "one")?.quantity).toBeUndefined();
+    const hidden = JSON.stringify(toPublicCatalog([card({ askingAtSale: 4000, soldCents: 3200 })], () => "https://photos.example/x"));
+    expect(hidden).not.toContain("askingAtSale");
+    expect(hidden).not.toContain("soldCents");
     const reread = readPublicCatalog({ cards: [{ id: "many", player: "Patrick Mahomes", askingCents: 2500, quantity: 3, buyCents: 1 }] });
     expect(reread.cards[0]?.quantity).toBe(3);
     expect(JSON.stringify(reread)).not.toContain("buyCents");

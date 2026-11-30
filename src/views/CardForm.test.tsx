@@ -170,18 +170,22 @@ describe("CardForm", () => {
     expect(save.mock.calls[0]?.[0]?.askingCents).toBe(4000);
   });
 
-  it("stores the asking price as the sold price when Sold price is left blank", async () => {
+  it("keeps the asking price when a sold price is entered", async () => {
     const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
     render(
-      <CardForm initial={card({ status: "owned" })} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+      <CardForm initial={card({ status: "for_sale", askingCents: 4000 })} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Sold" }));
-    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText("Sold price"), { target: { value: "32" } });
+    expect(screen.getByTestId("asking-compare").textContent).toBe("Asked $40.00, sold $32.00: $8.00 under asking (20% under)");
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "10" } });
+    expect(screen.getByTestId("asking-compare").textContent).toBe("Asked $40.00, sold $32.00: $8.00 under asking (20% under)");
     fireEvent.click(screen.getByRole("button", { name: "Save card" }));
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0]?.status).toBe("sold");
-    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2500);
-    expect(save.mock.calls[0]?.[0]?.soldCents).toBe(2500);
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(1000);
+    expect(save.mock.calls[0]?.[0]?.askingAtSale).toBe(4000);
+    expect(save.mock.calls[0]?.[0]?.soldCents).toBe(3200);
   });
 
   it("keeps the edited price on screen and explains a failed save", async () => {

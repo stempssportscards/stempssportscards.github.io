@@ -63,6 +63,7 @@ export function CardDetail({ id }: { id: string }) {
         askingCents: shown.askingCents,
         soldCents: shown.soldCents,
         soldDate: next === "sold" ? shown.soldDate ?? new Date().toISOString().slice(0, 10) : shown.soldDate,
+        askingAtSale: next === "sold" ? (shown.askingAtSale ?? shown.askingCents) : null,
         quantity: cardQuantity(shown),
         status: next,
         photo: null,

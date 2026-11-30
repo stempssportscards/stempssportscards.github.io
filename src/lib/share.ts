@@ -33,6 +33,7 @@ export function parseCard(raw: unknown): Card | null {
     askingCents: cents(record.askingCents),
     soldCents: cents(record.soldCents),
     soldDate: typeof record.soldDate === "string" ? record.soldDate : null,
+    ...(cents(record.askingAtSale) != null ? { askingAtSale: cents(record.askingAtSale) } : {}),
     ...(readQuantity(record.quantity) != null ? { quantity: readQuantity(record.quantity) } : {}),
     status,
     photoShared: record.photoShared === true,

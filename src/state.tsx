@@ -486,6 +486,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           askingCents: input.askingCents,
           soldCents: input.status === "sold" ? input.soldCents : null,
           soldDate: input.status === "sold" ? input.soldDate : null,
+          ...(input.status === "sold" && (input.askingAtSale ?? input.askingCents) != null
+            ? { askingAtSale: input.askingAtSale ?? input.askingCents }
+            : {}),
           quantity: readQuantity(input.quantity) ?? 1,
           status: input.status,
           photoShared,
