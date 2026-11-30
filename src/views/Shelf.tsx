@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatCents, formatProfit, cardProfit, summarize } from "../lib/money.ts";
+import { formatCents, formatProfit, cardProfit, cardQuantity, summarize } from "../lib/money.ts";
 import { filterCards, type StatusFilter } from "../lib/filter.ts";
 import { isReading, needsDetails, needsPrices, readFailed } from "../lib/drafts.ts";
 import { go } from "../lib/route.ts";
@@ -175,10 +175,12 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
                 {isReading(card) ? <span className="pill draft">{library.readStatus.activeId === card.id ? "Reading…" : "Waiting…"}</span> : readFailed(card) ? <span className="pill fail">Couldn't read</span> : needsDetails(card) ? <span className="pill draft">Needs details</span> : null}
                 {needsPrices(card) ? <span className="pill prices">Needs prices</span> : null}
                 <span className={`pill ${card.status}`}>{card.status === "for_sale" ? "For sale" : card.status === "sold" ? "Sold" : "Owned"}</span>
+                {cardQuantity(card) > 1 ? <span className="pill qty">x{cardQuantity(card)}</span> : null}
+                {cardQuantity(card) > 1 ? <span className={profitClass(card)}>{formatProfit(cardProfit(card), cardQuantity(card)) ?? ""}</span> : null}
               </span>
               <span className="priceCol">
                 <b>{card.status === "sold" ? formatCents(card.soldCents) : formatCents(card.askingCents ?? card.buyCents)}</b>
-                <span className={profitClass(card)}>{formatProfit(cardProfit(card)) ?? ""}</span>
+                {cardQuantity(card) === 1 ? <span className={profitClass(card)}>{formatProfit(cardProfit(card)) ?? ""}</span> : null}
               </span>
             </button>
           </li>

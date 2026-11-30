@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { DEMO_SHARE_KEY } from "../lib/demoStore.ts";
-import { formatCents } from "../lib/money.ts";
+import { cardQuantity, formatCents } from "../lib/money.ts";
 import { readPublicCatalog } from "../lib/share.ts";
 import { cardSubtitle, cardTitle } from "../lib/text.ts";
 import { useLibrary } from "../state.tsx";
@@ -59,6 +59,7 @@ function SaleCard({ card }: { card: PublicCard }) {
         <p className="ask" data-testid="asking">
           {formatCents(card.askingCents)}
         </p>
+        {cardQuantity(card) > 1 ? <p className="qtyAvailable">Qty {cardQuantity(card)} available</p> : null}
       </div>
     </article>
   );

@@ -17,6 +17,7 @@ import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, identifyCard, readErrorKin
 import { runReadQueue } from "./lib/readQueue.ts";
 import { applyRead, draftCard, isListable, isReading, markFailed, nextDraftFlag, queueAll, runPool } from "./lib/drafts.ts";
 import { SAVE_TIMEOUT_MS, withDeadline } from "./lib/deadline.ts";
+import { readQuantity } from "./lib/money.ts";
 import { blobToDataUrl, fileToJpeg } from "./lib/images.ts";
 import { shareHash, toPublicCatalog } from "./lib/share.ts";
 import { clearMode, clearToken, fetchProfile, markDemo, readDemoFlag, readToken, requestGoogleToken, writeToken, type StoredToken } from "./lib/session.ts";
@@ -485,6 +486,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           askingCents: input.askingCents,
           soldCents: input.status === "sold" ? input.soldCents : null,
           soldDate: input.status === "sold" ? input.soldDate : null,
+          quantity: readQuantity(input.quantity) ?? 1,
           status: input.status,
           photoShared,
           ...(nextDraftFlag(existing?.draft, input.player) ? { draft: true, ...(existing?.readState ? { readState: existing.readState } : {}) } : {}),

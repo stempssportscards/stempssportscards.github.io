@@ -53,11 +53,18 @@ export function cardProfit(card: {
   return { kind: "potential", cents: asking - buy };
 }
 
-export function formatProfit(profit: Profit): string | null {
+export function formatProfit(profit: Profit, quantity = 1): string | null {
   if (profit.cents == null) return null;
-  if (profit.kind === "realized" && profit.cents < 0) return `Loss ${formatCents(Math.abs(profit.cents))}`;
-  if (profit.kind === "realized") return `Profit ${formatCents(profit.cents)}`;
-  return `Potential ${formatCents(profit.cents)}`;
+  const copies = readQuantity(quantity) ?? 1;
+  const each = profit.kind === "realized" && profit.cents < 0
+    ? `Loss ${formatCents(Math.abs(profit.cents))}`
+    : profit.kind === "realized"
+      ? `Profit ${formatCents(profit.cents)}`
+      : `Potential ${formatCents(profit.cents)}`;
+  if (copies === 1) return each;
+  const total = profit.cents * copies;
+  const totalText = profit.kind === "realized" && profit.cents < 0 ? formatCents(Math.abs(total)) : formatCents(total);
+  return `${each} each, ${totalText} total for ${copies}`;
 }
 
 export interface ShelfSummary {
@@ -78,6 +85,23 @@ function safe(cents: number | null | undefined): number | null {
   return typeof cents === "number" && Number.isFinite(cents) ? cents : null;
 }
 
+/** A stored quantity is kept only when it is a whole number of at least 1. */
+export function readQuantity(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 9999) return undefined;
+  return value;
+}
+
+/** Older cards have no quantity field. They are one copy. */
+export function cardQuantity(card: { quantity?: number | null }): number {
+  return readQuantity(card.quantity) ?? 1;
+}
+
+export function quantityError(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed) || Number(trimmed) > 9999) return "Enter a whole number, 1 or more.";
+  return null;
+}
+
 export function summarize(cards: Card[]): ShelfSummary {
   let ownedCount = 0;
   let forSaleCount = 0;
@@ -93,10 +117,11 @@ export function summarize(cards: Card[]): ShelfSummary {
   for (const card of cards) {
     if (needsDetails(card)) needsDetailsCount += 1;
     if (needsPrices(card)) needsPricesCount += 1;
+    const copies = cardQuantity(card);
     if (card.status === "sold") {
       soldCount += 1;
       const profit = cardProfit(card);
-      if (profit.cents != null) realizedCents += profit.cents;
+      if (profit.cents != null) realizedCents += profit.cents * copies;
       continue;
     }
     if (card.status === "for_sale") forSaleCount += 1;
@@ -104,9 +129,9 @@ export function summarize(cards: Card[]): ShelfSummary {
     const buy = safe(card.buyCents);
     const asking = safe(card.askingCents);
     if (buy == null) missingCost += 1;
-    else costCents += buy;
+    else costCents += buy * copies;
     if (asking == null) missingAsking += 1;
-    else askingCents += asking;
+    else askingCents += asking * copies;
   }
 
   return {

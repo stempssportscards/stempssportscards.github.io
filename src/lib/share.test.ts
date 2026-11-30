@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types.ts";
-import { readPublicCatalog, toPublicCatalog } from "./share.ts";
+import { cardQuantity } from "./money.ts";
+import { parseCard, readPublicCatalog, toPublicCatalog } from "./share.ts";
 
 function card(partial: Partial<Card>): Card {
   return {
@@ -21,6 +22,7 @@ function card(partial: Partial<Card>): Card {
     soldDate: "2026-05-01",
     status: partial.status ?? "for_sale",
     photoShared: true,
+    ...(partial.quantity != null ? { quantity: partial.quantity } : {}),
   };
 }
 
@@ -87,6 +89,24 @@ describe("buyer catalog", () => {
     expect(text).not.toContain("profit");
     expect(text).not.toContain("seller@example.com");
     expect(catalog.cards[0]?.askingCents).toBe(500);
+    expect(catalog.cards[0]?.quantity).toBeUndefined();
+  });
+
+  it("reads a missing quantity as one copy and publishes extras", () => {
+    const old = parseCard({ id: "old", player: "Patrick Mahomes" });
+    expect(old?.quantity).toBeUndefined();
+    expect(cardQuantity(old!)).toBe(1);
+    expect(JSON.stringify(old)).not.toContain("quantity");
+    expect(parseCard({ id: "bad", quantity: 0 })?.quantity).toBeUndefined();
+    const catalog = toPublicCatalog(
+      [card({ id: "many", quantity: 3 }), card({ id: "one" })],
+      (item) => `https://photos.example/${item.photoId}`,
+    );
+    expect(catalog.cards.find((item) => item.id === "many")?.quantity).toBe(3);
+    expect(catalog.cards.find((item) => item.id === "one")?.quantity).toBeUndefined();
+    const reread = readPublicCatalog({ cards: [{ id: "many", player: "Patrick Mahomes", askingCents: 2500, quantity: 3, buyCents: 1 }] });
+    expect(reread.cards[0]?.quantity).toBe(3);
+    expect(JSON.stringify(reread)).not.toContain("buyCents");
     expect(catalog.title).toBe("Stemp's Sports Cards");
   });
 });

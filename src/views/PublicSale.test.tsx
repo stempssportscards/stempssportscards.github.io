@@ -47,5 +47,15 @@ describe("PublicSale", () => {
     expect(text).not.toMatch(/cost/i);
     expect(text).not.toMatch(/paid/i);
     expect(document.body.innerHTML).not.toMatch(/github\.com|github\.io|michaeldnbaker/i);
+    expect(text).not.toMatch(/Qty/);
+  });
+
+  it("tells a buyer how many copies are for sale when there is more than one", () => {
+    const catalog = readPublicCatalog({
+      cards: [{ id: "1", player: "Patrick Mahomes", askingCents: 2500, photoUrl: "", quantity: 3, buyCents: 100 }],
+    });
+    render(<PublicSale catalog={catalog} />);
+    expect(screen.getByText("Qty 3 available")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\$1\.00/);
   });
 });

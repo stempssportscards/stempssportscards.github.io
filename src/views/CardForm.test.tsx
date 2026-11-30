@@ -198,4 +198,27 @@ describe("CardForm", () => {
     expect((screen.getByLabelText("Asking price") as HTMLInputElement).value).toBe("18.00");
     expect(screen.getByRole("button", { name: "Save card" })).toBeTruthy();
   });
+
+  it("defaults quantity to 1, rejects bad numbers, and saves a total for 3 copies", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    render(
+      <CardForm initial={card({ askingCents: 2000 })} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    const quantity = screen.getByLabelText("Quantity") as HTMLInputElement;
+    expect(quantity.value).toBe("1");
+    expect(screen.getByTestId("profit-line").textContent).toBe("Potential $10.00");
+    for (const bad of ["0", "-2", "1.5", "abc"]) {
+      fireEvent.change(quantity, { target: { value: bad } });
+      expect(screen.getAllByText("Enter a whole number, 1 or more.").length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+      expect(save).not.toHaveBeenCalled();
+      expect(quantity.value).toBe(bad);
+    }
+    fireEvent.change(quantity, { target: { value: "3" } });
+    expect(screen.getByTestId("profit-line").textContent).toBe("Potential $10.00 each, $30.00 total for 3");
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.quantity).toBe(3);
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2000);
+  });
 });

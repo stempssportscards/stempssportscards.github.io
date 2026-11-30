@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "../types.ts";
-import { cardProfit, centsToInput, dollarsToCents, formatCents, formatProfit, summarize } from "./money.ts";
+import { cardProfit, cardQuantity, centsToInput, dollarsToCents, formatCents, formatProfit, quantityError, summarize } from "./money.ts";
 
 function card(partial: Partial<Card>): Card {
   return {
@@ -76,6 +76,12 @@ describe("cardProfit", () => {
     expect(formatProfit({ kind: "potential", cents: null })).toBeNull();
   });
 
+  it("shows per-card profit and the total when there is more than one copy", () => {
+    expect(formatProfit({ kind: "realized", cents: 1000 }, 3)).toBe("Profit $10.00 each, $30.00 total for 3");
+    expect(formatProfit({ kind: "realized", cents: -500 }, 3)).toBe("Loss $5.00 each, $15.00 total for 3");
+    expect(formatProfit({ kind: "potential", cents: 800 }, 1)).toBe("Potential $8.00");
+  });
+
   it("formats currency", () => {
     expect(formatCents(null)).toBe("—");
     expect(formatCents(0)).toBe("$0.00");
@@ -100,5 +106,25 @@ describe("summarize", () => {
     expect(summary.realizedCents).toBe(1500);
     expect(summary.missingCost).toBe(1);
     expect(summary.missingAsking).toBe(1);
+  });
+
+  it("multiplies cost, asking value, and realized profit by quantity", () => {
+    const summary = summarize([
+      card({ id: "copies", status: "owned", buyCents: 1000, askingCents: 2000, quantity: 3 }),
+      card({ id: "sold-copies", status: "sold", buyCents: 500, soldCents: 1500, quantity: 2 }),
+      card({ id: "old" }),
+    ]);
+    expect(cardQuantity(card({}))).toBe(1);
+    expect(cardQuantity({ quantity: 0 })).toBe(1);
+    expect(cardQuantity({ quantity: 1.5 })).toBe(1);
+    expect(summary.costCents).toBe(3000);
+    expect(summary.askingCents).toBe(6000);
+    expect(summary.realizedCents).toBe(2000);
+    expect(summary.count).toBe(3);
+    expect(quantityError("0")).toBeTruthy();
+    expect(quantityError("-2")).toBeTruthy();
+    expect(quantityError("1.5")).toBeTruthy();
+    expect(quantityError("abc")).toBeTruthy();
+    expect(quantityError("3")).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { compQuery, ebaySoldUrl, point130Url } from "../lib/comps.ts";
 import { mockIdentification, type Identification } from "../lib/gemini.ts";
 import { fileToJpeg } from "../lib/images.ts";
-import { cardProfit, centsToInput, dollarsToCents, formatProfit } from "../lib/money.ts";
+import { cardProfit, cardQuantity, centsToInput, dollarsToCents, formatProfit, quantityError } from "../lib/money.ts";
 import { go } from "../lib/route.ts";
 import type { Card, CardInput, CardStatus } from "../types.ts";
 
@@ -55,6 +55,7 @@ export function CardForm({
   const [parallel, setParallel] = useState(initial?.parallel ?? "");
   const [grade, setGrade] = useState(initial?.grade ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [quantity, setQuantity] = useState(String(cardQuantity(initial ?? {})));
   const [buy, setBuy] = useState(centsToInput(initial?.buyCents ?? null));
   const [asking, setAsking] = useState(centsToInput(initial?.askingCents ?? null));
   const [sold, setSold] = useState(centsToInput(initial?.soldCents ?? null));
@@ -91,6 +92,7 @@ export function CardForm({
     setParallel((current) => take(current, previous.parallel, initial.parallel));
     setGrade((current) => take(current, previous.grade, initial.grade));
     setNotes((current) => take(current, previous.notes, initial.notes));
+    setQuantity((current) => take(current, String(cardQuantity(previous)), String(cardQuantity(initial))));
     setBuy((current) => take(current, centsToInput(previous.buyCents), centsToInput(initial.buyCents)));
     setAsking((current) => take(current, centsToInput(previous.askingCents), centsToInput(initial.askingCents)));
     setSold((current) => take(current, centsToInput(previous.soldCents), centsToInput(initial.soldCents)));
@@ -104,13 +106,15 @@ export function CardForm({
   const buyProblem = priceError(buy);
   const askingProblem = priceError(asking);
   const soldProblem = priceError(sold);
+  const quantityProblem = quantityError(quantity);
+  const copies = quantityProblem ? 1 : Number(quantity);
   const profit = cardProfit({
     status,
     buyCents: buyProblem ? null : buyCents,
     askingCents: askingProblem ? null : askingCents,
     soldCents: soldProblem ? null : soldCents,
   });
-  const profitText = formatProfit(profit);
+  const profitText = formatProfit(profit, copies);
   const query = compQuery({ player, year, setName, cardNumber, parallel, grade });
 
   async function onFile(file: File | undefined) {
@@ -181,6 +185,7 @@ export function CardForm({
     const nextParallel = typed("parallel", parallel);
     const nextGrade = typed("grade", grade);
     const nextNotes = typed("notes", notes);
+    const nextQuantity = typed("quantity", quantity);
     const nextBuy = typed("buy", buy);
     const nextAsking = typed("asking", asking);
     const nextSold = typed("sold", sold);
@@ -192,6 +197,7 @@ export function CardForm({
     setParallel(nextParallel);
     setGrade(nextGrade);
     setNotes(nextNotes);
+    setQuantity(nextQuantity);
     setBuy(nextBuy);
     setAsking(nextAsking);
     setSold(nextSold);
@@ -201,7 +207,12 @@ export function CardForm({
     let nextSoldCents = dollarsToCents(nextSold);
     // The sale price often gets typed into Asking. A sold card stores that number as the sold price.
     if (status === "sold" && nextSoldCents == null) nextSoldCents = nextAskingCents;
-    const problem = priceError(nextBuy) || priceError(nextAsking) || priceError(status === "sold" ? (nextSold.trim() ? nextSold : nextAsking) : nextSold);
+    const copiesProblem = quantityError(nextQuantity);
+    const problem = copiesProblem || priceError(nextBuy) || priceError(nextAsking) || priceError(status === "sold" ? (nextSold.trim() ? nextSold : nextAsking) : nextSold);
+    if (copiesProblem) {
+      showSaveError(copiesProblem);
+      return;
+    }
     if (problem) {
       showSaveError(problem === "Prices can't be negative." ? problem : "Fix the prices before saving. Use a number like 12.50.");
       return;
@@ -228,6 +239,7 @@ export function CardForm({
         askingCents: nextAskingCents,
         soldCents: nextSoldCents,
         soldDate: status === "sold" ? nextSoldDate || null : null,
+        quantity: Number(nextQuantity),
         status,
         photo: photoBlob,
       });
@@ -254,6 +266,7 @@ export function CardForm({
     || parallel !== (baseline?.parallel ?? "")
     || grade !== (baseline?.grade ?? "")
     || notes !== (baseline?.notes ?? "")
+    || quantity !== String(cardQuantity(baseline ?? {}))
     || buy !== centsToInput(baseline?.buyCents ?? null)
     || asking !== centsToInput(baseline?.askingCents ?? null)
     || sold !== centsToInput(baseline?.soldCents ?? null)
@@ -344,6 +357,11 @@ export function CardForm({
 
       <label htmlFor="grade">Grade</label>
       <input id="grade" value={grade} onChange={(event) => setGrade(event.target.value)} placeholder="PSA 10, or blank if raw" />
+
+      <label htmlFor="quantity">Quantity</label>
+      <input id="quantity" inputMode="numeric" autoComplete="off" value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="1" />
+      {quantityProblem ? <p className="fieldError">{quantityProblem}</p> : null}
+      <p className="muted small">How many copies of this same card. Prices are for one copy.</p>
 
       <label htmlFor="buy">Buy price</label>
       <div className="money">

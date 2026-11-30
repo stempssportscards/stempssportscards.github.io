@@ -16,6 +16,8 @@ export interface Card {
   askingCents: number | null;
   soldCents: number | null;
   soldDate: string | null;
+  /** Copies of this same card. Omitted on older cards; readers treat that as 1. */
+  quantity?: number;
   status: CardStatus;
   photoShared: boolean;
   /** Saved from a bulk photo upload; details are added later. Absent on older cards. */
@@ -41,6 +43,8 @@ export interface PublicCard {
   parallel: string;
   grade: string;
   askingCents: number | null;
+  /** Copies for sale. Omitted when it is 1. */
+  quantity?: number;
   photoUrl: string;
 }
 
@@ -64,6 +68,7 @@ export interface CardInput {
   askingCents: number | null;
   soldCents: number | null;
   soldDate: string | null;
+  quantity: number;
   status: CardStatus;
   photo: Blob | null;
 }

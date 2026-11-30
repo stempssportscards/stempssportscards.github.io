@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatCents } from "../lib/money.ts";
+import { cardQuantity, formatCents } from "../lib/money.ts";
 import { go } from "../lib/route.ts";
 import { cardSubtitle, cardTitle } from "../lib/text.ts";
 import { useLibrary } from "../state.tsx";
@@ -52,6 +52,7 @@ export function SaleDesk() {
                 <span className="grow">
                   <strong>{cardTitle(card.player)}</strong>
                   <span className="muted small">{cardSubtitle(card)}</span>
+                  {cardQuantity(card) > 1 ? <span className="pill qty">x{cardQuantity(card)}</span> : null}
                 </span>
                 <b>{formatCents(card.askingCents)}</b>
               </button>

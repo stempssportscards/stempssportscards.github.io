@@ -1,5 +1,6 @@
 import type { Card, CollectionFile, PublicCard, PublicCatalog } from "../types.ts";
 import { isListable } from "./drafts.ts";
+import { cardQuantity, readQuantity } from "./money.ts";
 
 const STATUSES = new Set(["owned", "for_sale", "sold"]);
 
@@ -32,6 +33,7 @@ export function parseCard(raw: unknown): Card | null {
     askingCents: cents(record.askingCents),
     soldCents: cents(record.soldCents),
     soldDate: typeof record.soldDate === "string" ? record.soldDate : null,
+    ...(readQuantity(record.quantity) != null ? { quantity: readQuantity(record.quantity) } : {}),
     status,
     photoShared: record.photoShared === true,
     ...(record.draft === true ? { draft: true } : {}),
@@ -65,6 +67,7 @@ export function toPublicCatalog(cards: Card[], photoUrl: (card: Card) => string,
       parallel: card.parallel,
       grade: card.grade,
       askingCents: card.askingCents,
+      ...(cardQuantity(card) > 1 ? { quantity: cardQuantity(card) } : {}),
       photoUrl: photoUrl(card),
     });
   }
@@ -88,6 +91,7 @@ export function readPublicCatalog(raw: unknown): PublicCatalog {
       parallel: str(row.parallel),
       grade: str(row.grade),
       askingCents: cents(row.askingCents),
+      ...(readQuantity(row.quantity) != null ? { quantity: readQuantity(row.quantity) } : {}),
       photoUrl: str(row.photoUrl),
     });
   }

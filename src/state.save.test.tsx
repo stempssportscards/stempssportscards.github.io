@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cardQuantity } from "./lib/money.ts";
 import { LibraryProvider, useLibrary, type LibraryValue } from "./state.tsx";
 import type { Card, CardInput } from "./types.ts";
 
@@ -83,6 +84,7 @@ const priceEdit: CardInput = {
   askingCents: 2550,
   soldCents: null,
   soldDate: null,
+  quantity: 1,
   status: "for_sale",
   photo: null,
 };
@@ -118,6 +120,20 @@ describe("Drive save", () => {
     expect(saved.cards[0]?.askingCents).toBe(2550);
     expect(saved.cards[0]?.player).toBe("Patrick Mahomes");
     expect(saved.cards[0]?.notes).toBe("box");
+  });
+
+  it("round-trips a quantity above 1 through the Drive file and leaves old cards as one", async () => {
+    installDrive();
+    signIn(Date.now() + 60 * 60 * 1000);
+    const shelf = await openShelf();
+    expect(shelf.cards[0]?.quantity).toBeUndefined();
+    expect(cardQuantity(shelf.cards[0]!)).toBe(1);
+    await shelf.saveCard({ ...priceEdit, quantity: 3 });
+    const fetchMock = vi.mocked(fetch);
+    const upload = fetchMock.mock.calls.find((call) => String(call[0]).includes("uploadType=media") && call[1]?.method === "PATCH");
+    const saved = JSON.parse(String(upload?.[1]?.body)) as { cards: { quantity?: number; id: string }[] };
+    expect(saved.cards.find((card) => card.id === "c1")?.quantity).toBe(3);
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.quantity).toBe(3));
   });
 
   it("fails a Drive write that never returns within 15 seconds and then accepts the next save", async () => {

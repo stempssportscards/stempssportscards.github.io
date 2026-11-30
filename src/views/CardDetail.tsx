@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { compQuery, ebaySoldUrl, point130Url } from "../lib/comps.ts";
-import { cardProfit, formatCents, formatProfit } from "../lib/money.ts";
+import { cardProfit, cardQuantity, formatCents, formatProfit } from "../lib/money.ts";
 import { go } from "../lib/route.ts";
 import { cardSubtitle, cardTitle } from "../lib/text.ts";
 import { useLibrary } from "../state.tsx";
@@ -36,7 +36,8 @@ export function CardDetail({ id }: { id: string }) {
 
   const shown = card;
   const profitValue = cardProfit(shown);
-  const profit = formatProfit(profitValue);
+  const copies = cardQuantity(shown);
+  const profit = formatProfit(profitValue, copies);
   const profitTone = profitValue.cents != null && profitValue.cents < 0 ? "down" : "up";
   const query = compQuery(shown);
 
@@ -62,6 +63,7 @@ export function CardDetail({ id }: { id: string }) {
         askingCents: shown.askingCents,
         soldCents: shown.soldCents,
         soldDate: next === "sold" ? shown.soldDate ?? new Date().toISOString().slice(0, 10) : shown.soldDate,
+        quantity: cardQuantity(shown),
         status: next,
         photo: null,
       });
@@ -97,6 +99,7 @@ export function CardDetail({ id }: { id: string }) {
       </div>
       {message ? <p className="warn" role="alert">{message}</p> : null}
       <dl className="moneyList">
+        {copies > 1 ? <div><dt>Quantity</dt><dd>x{copies}</dd></div> : null}
         <div><dt>Paid</dt><dd>{formatCents(shown.buyCents)}</dd></div>
         <div><dt>Asking</dt><dd>{formatCents(shown.askingCents)}</dd></div>
         <div><dt>Sold</dt><dd>{shown.status === "sold" ? formatCents(shown.soldCents) : "—"}{shown.soldDate ? <span className="muted small"> {shown.soldDate}</span> : null}</dd></div>
