@@ -307,4 +307,15 @@ button.slim { min-height: 40px; padding: 4px 0; }
 .draftHead .secondary.slim { white-space: nowrap; min-height: 36px; padding: 4px 10px; font-size: 0.85rem; }
 .readAllRow .secondary.slim { white-space: nowrap; flex: none; }
 body:has(.readBar) .withtabs { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+.saveBar {
+  position: sticky;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  z-index: 6;
+  margin-top: 12px;
+  padding: 10px 0 4px;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.saveBar .warn p { margin: 0 0 8px; }
+body:has(.readBar) .saveBar { bottom: calc(132px + env(safe-area-inset-bottom)); }
 .block { display: block; }

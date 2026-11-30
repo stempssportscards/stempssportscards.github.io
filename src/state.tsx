@@ -16,6 +16,7 @@ import {
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, identifyCard, readErrorKind } from "./lib/gemini.ts";
 import { runReadQueue } from "./lib/readQueue.ts";
 import { applyRead, draftCard, isListable, isReading, markFailed, nextDraftFlag, queueAll, runPool } from "./lib/drafts.ts";
+import { SAVE_TIMEOUT_MS, withDeadline } from "./lib/deadline.ts";
 import { blobToDataUrl, fileToJpeg } from "./lib/images.ts";
 import { shareHash, toPublicCatalog } from "./lib/share.ts";
 import { clearMode, clearToken, fetchProfile, markDemo, readDemoFlag, readToken, requestGoogleToken, writeToken, type StoredToken } from "./lib/session.ts";
@@ -55,7 +56,7 @@ export interface PublishResult {
   warning: string | null;
 }
 
-interface LibraryValue {
+export interface LibraryValue {
   mode: "signed-out" | "demo" | "drive";
   loading: boolean;
   error: string | null;
@@ -227,23 +228,34 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function requireToken(): StoredToken {
+    const current = tokenRef.current;
+    // Do not silently ask Google for a new token here. On iPhone that call (prompt "")
+    // often never calls back, and the shelf queue then waits forever.
+    if (!current || current.expiresAt <= Date.now() + 30_000) {
+      setNeedsReauth(true);
+      throw new AuthError("Google signed you out. Sign in again, then tap Save card. Your edits are still on this screen.");
+    }
+    return current;
+  }
+
   async function persist(next: Card[]): Promise<void> {
     if (modeRef.current === "demo") {
       saveDemoCards(next);
       setCards(next);
       return;
     }
-    const current = tokenRef.current;
     const folder = folderId.current;
-    if (!current || !folder) throw new Error("Sign in again before saving.");
+    if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
+    const current = requireToken();
     try {
-      const id = await writeJson(current.accessToken, {
+      const id = await withDeadline(writeJson(current.accessToken, {
         id: collectionId.current,
         name: "collection.json",
         folderId: folder,
         role: "collection",
         data: { version: 1, cards: next },
-      });
+      }), SAVE_TIMEOUT_MS);
       collectionId.current = id;
       setCards(next);
     } catch (reason) {
@@ -444,10 +456,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             await demoPutPhoto(photoId, input.photo);
             rememberPhoto(photoId, input.photo);
           } else {
-            const current = tokenRef.current;
             const folder = folderId.current;
-            if (!current || !folder) throw new Error("Sign in again before saving.");
-            const uploaded = await uploadPhoto(current.accessToken, folder, id, input.photo);
+            if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
+            const current = requireToken();
+            const uploaded = await withDeadline(uploadPhoto(current.accessToken, folder, id, input.photo), SAVE_TIMEOUT_MS);
             if (photoId && photoId !== uploaded) {
               if (photoShared) await unshareAnyone(current.accessToken, photoId).catch(() => undefined);
               await deleteFile(current.accessToken, photoId).catch(() => undefined);

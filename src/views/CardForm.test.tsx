@@ -1,8 +1,31 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockIdentification } from "../lib/gemini.ts";
-import type { CardInput } from "../types.ts";
+import type { Card, CardInput } from "../types.ts";
 import { CardForm } from "./CardForm.tsx";
+
+function card(partial: Partial<Card> = {}): Card {
+  return {
+    id: "card-1",
+    createdAt: "2026-11-24T00:00:00.000Z",
+    updatedAt: "2026-11-24T00:00:00.000Z",
+    photoId: "photo-1",
+    player: "Sample Player",
+    year: "2024",
+    setName: "Panini Prizm",
+    cardNumber: "15",
+    parallel: "",
+    grade: "",
+    notes: "",
+    buyCents: 1000,
+    askingCents: null,
+    soldCents: null,
+    soldDate: null,
+    status: "for_sale",
+    photoShared: false,
+    ...partial,
+  };
+}
 
 describe("CardForm", () => {
   beforeEach(() => {
@@ -99,5 +122,80 @@ describe("CardForm", () => {
     expect(screen.getByRole("button", { name: "Open Settings" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
     expect(window.location.hash).toBe("#/settings");
+  });
+
+  it("saves an asking price typed as $25.50", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    render(
+      <CardForm initial={card()} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "$25.50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2550);
+  });
+
+  it("saves a touch on Save while the price field is still the one being edited", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    render(
+      <CardForm initial={card()} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "25,50" } });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Save card" }), { pointerType: "touch", button: 0 });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2550);
+  });
+
+  it("keeps a typed sale price when a background read fills the other fields", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    const started = card({ player: "", year: "", setName: "", cardNumber: "", askingCents: null, buyCents: null, status: "owned" });
+    const { rerender } = render(
+      <CardForm initial={started} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "40" } });
+    rerender(
+      <CardForm
+        initial={{ ...started, player: "Patrick Mahomes", year: "2020", setName: "Prizm", cardNumber: "15" }}
+        initialPhotoUrl={null}
+        identify={async () => mockIdentification()}
+        onSave={save}
+        onCancel={() => undefined}
+      />,
+    );
+    expect((screen.getByLabelText("Player") as HTMLInputElement).value).toBe("Patrick Mahomes");
+    expect((screen.getByLabelText("Asking price") as HTMLInputElement).value).toBe("40");
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.player).toBe("Patrick Mahomes");
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(4000);
+  });
+
+  it("stores the asking price as the sold price when Sold price is left blank", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    render(
+      <CardForm initial={card({ status: "owned" })} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sold" }));
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.status).toBe("sold");
+    expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2500);
+    expect(save.mock.calls[0]?.[0]?.soldCents).toBe(2500);
+  });
+
+  it("keeps the edited price on screen and explains a failed save", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => {
+      throw new Error("Google signed you out. Sign in again, then tap Save card. Your edits are still on this screen.");
+    });
+    render(
+      <CardForm initial={card()} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    fireEvent.change(screen.getByLabelText("Asking price"), { target: { value: "18.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    expect((await screen.findAllByText(/Sign in again, then tap Save card/)).length).toBeGreaterThan(0);
+    expect(document.querySelector(".saveBar")?.textContent).toMatch(/Sign in again, then tap Save card/);
+    expect((screen.getByLabelText("Asking price") as HTMLInputElement).value).toBe("18.00");
+    expect(screen.getByRole("button", { name: "Save card" })).toBeTruthy();
   });
 });

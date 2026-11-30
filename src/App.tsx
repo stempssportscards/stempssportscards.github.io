@@ -102,6 +102,7 @@ function Editor({ id }: { id: string | null }) {
       {card ? null : <BulkAdd />}
       {card ? null : <p className="orLine"><span>or add one card</span></p>}
       <CardForm
+        key={card?.id ?? "new"}
         initial={card}
         initialPhotoUrl={photoUrl}
         loadPhoto={card ? () => library.getPhotoBlob(card.photoId) : undefined}
@@ -113,6 +114,7 @@ function Editor({ id }: { id: string | null }) {
           })
         }
         onCancel={() => go(card ? (needsDetails(card) ? "/needs" : needsPrices(card) ? "/prices" : `/card/${card.id}`) : "/")}
+        onSignIn={library.mode === "drive" ? () => library.signIn() : undefined}
         onSave={async (input) => {
           const wasDraft = card ? needsDetails(card) : false;
           const wasPrices = card ? needsPrices(card) : false;
