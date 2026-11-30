@@ -145,16 +145,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const tokenRef = useRef<StoredToken | null>(null);
   const cardsRef = useRef<Card[]>([]);
   const modeRef = useRef(mode);
-  const clientIdRef = useRef("");
   tokenRef.current = token;
+  cardsRef.current = cards;
   modeRef.current = mode;
-  clientIdRef.current = (fileConfig.googleClientId || clientId).trim();
-  const shelfEpoch = useRef(0);
-  const renderedEpoch = shelfEpoch.current;
-  // Adopt React state only when a newer shelf write has not already moved the ref.
-  useEffect(() => {
-    if (shelfEpoch.current === renderedEpoch) cardsRef.current = cards;
-  }, [cards, renderedEpoch]);
 
   function rememberPhoto(id: string, blob: Blob): string {
     const previous = photos.current.get(id);
@@ -165,22 +158,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return url;
   }
 
-  function rememberShelf(next: Card[]) {
-    shelfEpoch.current += 1;
-    cardsRef.current = next;
-    setCards(next);
-  }
-
   async function loadDrive(accessToken: string, keepLocalGemini: boolean): Promise<void> {
     setLoading(true);
     setError(null);
-    const epochAtRead = shelfEpoch.current;
     const shelf = await openShelf(accessToken);
     folderId.current = shelf.folderId;
     collectionId.current = shelf.collectionId;
     setShareFileId(shelf.shareFileId);
-    // A save that finished while Drive was being read is newer than this snapshot.
-    if (shelfEpoch.current === epochAtRead) rememberShelf(shelf.cards);
+    setCards(shelf.cards);
     setNeedsReauth(false);
     if (!keepLocalGemini) {
       const settings = await readSettings(accessToken);
@@ -242,46 +227,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function ensureAccessToken(): Promise<string> {
-    const current = tokenRef.current;
-    if (current && current.expiresAt > Date.now() + 30_000) return current.accessToken;
-    const id = clientIdRef.current;
-    const signedOut = new AuthError("Google signed you out. Sign in again, then tap Save card. Your edits are still on this screen.");
-    if (!id) {
-      setNeedsReauth(true);
-      throw signedOut;
-    }
-    try {
-      const granted = await requestGoogleToken(id, "");
-      const profile = current ?? await fetchProfile(granted.accessToken);
-      const stored: StoredToken = {
-        accessToken: granted.accessToken,
-        expiresAt: Date.now() + granted.expiresIn * 1000,
-        email: profile.email,
-        name: profile.name,
-      };
-      writeToken(stored);
-      tokenRef.current = stored;
-      setToken(stored);
-      setNeedsReauth(false);
-      return stored.accessToken;
-    } catch {
-      setNeedsReauth(true);
-      throw signedOut;
-    }
-  }
-
   async function persist(next: Card[]): Promise<void> {
     if (modeRef.current === "demo") {
       saveDemoCards(next);
-      rememberShelf(next);
+      setCards(next);
       return;
     }
+    const current = tokenRef.current;
     const folder = folderId.current;
-    if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
-    const accessToken = await ensureAccessToken();
+    if (!current || !folder) throw new Error("Sign in again before saving.");
     try {
-      const id = await writeJson(accessToken, {
+      const id = await writeJson(current.accessToken, {
         id: collectionId.current,
         name: "collection.json",
         folderId: folder,
@@ -289,7 +245,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         data: { version: 1, cards: next },
       });
       collectionId.current = id;
-      rememberShelf(next);
+      setCards(next);
     } catch (reason) {
       if (reason instanceof AuthError) setNeedsReauth(true);
       throw reason;
@@ -488,13 +444,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             await demoPutPhoto(photoId, input.photo);
             rememberPhoto(photoId, input.photo);
           } else {
+            const current = tokenRef.current;
             const folder = folderId.current;
-            if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
-            const accessToken = await ensureAccessToken();
-            const uploaded = await uploadPhoto(accessToken, folder, id, input.photo);
+            if (!current || !folder) throw new Error("Sign in again before saving.");
+            const uploaded = await uploadPhoto(current.accessToken, folder, id, input.photo);
             if (photoId && photoId !== uploaded) {
-              if (photoShared) await unshareAnyone(accessToken, photoId).catch(() => undefined);
-              await deleteFile(accessToken, photoId).catch(() => undefined);
+              if (photoShared) await unshareAnyone(current.accessToken, photoId).catch(() => undefined);
+              await deleteFile(current.accessToken, photoId).catch(() => undefined);
             }
             photoId = uploaded;
             photoShared = false;

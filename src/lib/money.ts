@@ -2,14 +2,8 @@ import type { Card, CardStatus } from "../types.ts";
 import { needsDetails, needsPrices } from "./drafts.ts";
 
 export function dollarsToCents(raw: string): number | null {
-  let trimmed = raw.trim().replace(/[$\s]/g, "");
+  const trimmed = raw.trim().replace(/[$,\s]/g, "");
   if (!trimmed) return null;
-  if (trimmed.includes(",")) {
-    if (trimmed.includes(".")) trimmed = trimmed.replace(/,/g, "");
-    else if (/^\d{1,3}(,\d{3})+$/.test(trimmed)) trimmed = trimmed.replace(/,/g, "");
-    else if (/^\d+,\d{1,2}$/.test(trimmed)) trimmed = trimmed.replace(",", ".");
-    else return null;
-  }
   if (!/^\d+(\.\d{0,2})?$/.test(trimmed)) return null;
   const [dollars, fraction = ""] = trimmed.split(".");
   const cents = Number(dollars) * 100 + Number((fraction + "00").slice(0, 2));

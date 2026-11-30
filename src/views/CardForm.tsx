@@ -11,11 +11,6 @@ function today(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-function dateInput(value: string | null | undefined): string {
-  const match = (value ?? "").match(/^(\d{4}-\d{2}-\d{2})/);
-  return match?.[1] ?? "";
-}
-
 function priceError(raw: string): string | null {
   if (!raw.trim()) return null;
   if (raw.trim().startsWith("-")) return "Prices can't be negative.";
@@ -30,7 +25,6 @@ export function CardForm({
   loadPhoto,
   onSave,
   onCancel,
-  onSignIn,
 }: {
   initial: Card | null;
   initialPhotoUrl: string | null;
@@ -38,14 +32,9 @@ export function CardForm({
   loadPhoto?: () => Promise<Blob | null>;
   onSave: (input: CardInput) => Promise<void>;
   onCancel: () => void;
-  onSignIn?: () => Promise<void>;
 }) {
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const saveAlertRef = useRef<HTMLDivElement>(null);
-  const initialRef = useRef(initial);
-  const saveLock = useRef(false);
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(initialPhotoUrl);
   const [player, setPlayer] = useState(initial?.player ?? "");
@@ -58,10 +47,9 @@ export function CardForm({
   const [buy, setBuy] = useState(centsToInput(initial?.buyCents ?? null));
   const [asking, setAsking] = useState(centsToInput(initial?.askingCents ?? null));
   const [sold, setSold] = useState(centsToInput(initial?.soldCents ?? null));
-  const [soldDate, setSoldDate] = useState(dateInput(initial?.soldDate));
+  const [soldDate, setSoldDate] = useState(initial?.soldDate ?? "");
   const [status, setStatus] = useState<CardStatus>(initial?.status ?? "owned");
   const [banner, setBanner] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -76,27 +64,6 @@ export function CardForm({
     // Only when the saved photo arrives; a newly picked photo wins.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPhotoUrl]);
-
-  useEffect(() => {
-    const previous = initialRef.current;
-    initialRef.current = initial;
-    if (!previous || !initial || previous.id !== initial.id) return;
-    // A background read can fill this card while the price is being typed.
-    // Keep anything the person already changed, and take the rest from the latest copy.
-    const take = (current: string, before: string, after: string) => (current === before ? after : current);
-    setPlayer((current) => take(current, previous.player, initial.player));
-    setYear((current) => take(current, previous.year, initial.year));
-    setSetName((current) => take(current, previous.setName, initial.setName));
-    setCardNumber((current) => take(current, previous.cardNumber, initial.cardNumber));
-    setParallel((current) => take(current, previous.parallel, initial.parallel));
-    setGrade((current) => take(current, previous.grade, initial.grade));
-    setNotes((current) => take(current, previous.notes, initial.notes));
-    setBuy((current) => take(current, centsToInput(previous.buyCents), centsToInput(initial.buyCents)));
-    setAsking((current) => take(current, centsToInput(previous.askingCents), centsToInput(initial.askingCents)));
-    setSold((current) => take(current, centsToInput(previous.soldCents), centsToInput(initial.soldCents)));
-    setSoldDate((current) => take(current, dateInput(previous.soldDate), dateInput(initial.soldDate)));
-    setStatus((current) => (current === previous.status ? initial.status : current));
-  }, [initial]);
 
   const buyCents = dollarsToCents(buy);
   const askingCents = dollarsToCents(asking);
@@ -160,126 +127,48 @@ export function CardForm({
     }
   }
 
-  function typed(id: string, fallback: string): string {
-    const el = formRef.current?.querySelector(`[id="${id}"]`);
-    return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : fallback;
-  }
-
-  function showSaveError(message: string) {
-    setBanner(message);
-    setSaveError(message);
-    queueMicrotask(() => saveAlertRef.current?.scrollIntoView({ block: "center" }));
-  }
-
   async function onSubmit() {
-    if (saveLock.current) return;
-    // Read the fields themselves. On a phone the keyboard can close before React's state catches the last keystroke.
-    const nextPlayer = typed("player", player);
-    const nextYear = typed("year", year);
-    const nextSet = typed("set", setName);
-    const nextNumber = typed("number", cardNumber);
-    const nextParallel = typed("parallel", parallel);
-    const nextGrade = typed("grade", grade);
-    const nextNotes = typed("notes", notes);
-    const nextBuy = typed("buy", buy);
-    const nextAsking = typed("asking", asking);
-    const nextSold = typed("sold", sold);
-    const nextSoldDate = typed("sold-date", soldDate);
-    setPlayer(nextPlayer);
-    setYear(nextYear);
-    setSetName(nextSet);
-    setCardNumber(nextNumber);
-    setParallel(nextParallel);
-    setGrade(nextGrade);
-    setNotes(nextNotes);
-    setBuy(nextBuy);
-    setAsking(nextAsking);
-    setSold(nextSold);
-    setSoldDate(nextSoldDate);
-    const nextBuyCents = dollarsToCents(nextBuy);
-    const nextAskingCents = dollarsToCents(nextAsking);
-    let nextSoldCents = dollarsToCents(nextSold);
-    // The sale price often gets typed into Asking. A sold card stores that number as the sold price.
-    if (status === "sold" && nextSoldCents == null) nextSoldCents = nextAskingCents;
-    const problem = priceError(nextBuy) || priceError(nextAsking) || priceError(status === "sold" ? (nextSold.trim() ? nextSold : nextAsking) : nextSold);
-    if (problem) {
-      showSaveError(problem === "Prices can't be negative." ? problem : "Fix the prices before saving. Use a number like 12.50.");
+    if (buyProblem || askingProblem || soldProblem) {
+      setBanner("Fix the prices before saving.");
       return;
     }
     if (!photoBlob && !initial?.photoId) {
-      showSaveError("Add a photo of the card.");
+      setBanner("Add a photo of the card.");
       return;
     }
-    saveLock.current = true;
     setSaving(true);
     setBanner(null);
-    setSaveError(null);
     try {
       await onSave({
         id: initial?.id,
-        player: nextPlayer,
-        year: nextYear,
-        setName: nextSet,
-        cardNumber: nextNumber,
-        parallel: nextParallel,
-        grade: nextGrade,
-        notes: nextNotes,
-        buyCents: nextBuyCents,
-        askingCents: nextAskingCents,
-        soldCents: nextSoldCents,
-        soldDate: status === "sold" ? nextSoldDate || null : null,
+        player,
+        year,
+        setName,
+        cardNumber,
+        parallel,
+        grade,
+        notes,
+        buyCents,
+        askingCents,
+        soldCents,
+        soldDate: soldDate || null,
         status,
         photo: photoBlob,
       });
     } catch (reason) {
-      saveLock.current = false;
+      setBanner(reason instanceof Error ? reason.message : "Could not save the card.");
       setSaving(false);
-      showSaveError(reason instanceof Error ? reason.message : "Could not save the card. Your edits are still on this screen.");
     }
   }
 
   function chooseStatus(next: CardStatus) {
     setStatus(next);
-    if (next === "sold") {
-      if (!soldDate) setSoldDate(today());
-      setSold((current) => (current.trim() ? current : asking));
-    }
+    if (next === "sold" && !soldDate) setSoldDate(today());
   }
-
-  const baseline = initialRef.current;
-  const dirty = player !== (baseline?.player ?? "")
-    || year !== (baseline?.year ?? "")
-    || setName !== (baseline?.setName ?? "")
-    || cardNumber !== (baseline?.cardNumber ?? "")
-    || parallel !== (baseline?.parallel ?? "")
-    || grade !== (baseline?.grade ?? "")
-    || notes !== (baseline?.notes ?? "")
-    || buy !== centsToInput(baseline?.buyCents ?? null)
-    || asking !== centsToInput(baseline?.askingCents ?? null)
-    || sold !== centsToInput(baseline?.soldCents ?? null)
-    || soldDate !== dateInput(baseline?.soldDate)
-    || status !== (baseline?.status ?? "owned");
-
-  useEffect(() => {
-    if (!dirty) return;
-    const blockLeave = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest(".saveBar, button.back") == null && target.closest("nav.tabs, button.brandBtn") == null) return;
-      if (target.closest(".saveBar")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      showSaveError("Tap Save card to keep this price, or Cancel to leave without saving.");
-    };
-    document.addEventListener("click", blockLeave, true);
-    return () => document.removeEventListener("click", blockLeave, true);
-  }, [dirty]);
 
   return (
     <form
-      ref={formRef}
       className="cardForm"
-      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void onSubmit();
@@ -358,7 +247,6 @@ export function CardForm({
         <input id="asking" inputMode="decimal" autoComplete="off" value={asking} onChange={(event) => setAsking(event.target.value)} placeholder="0.00" />
       </div>
       {askingProblem ? <p className="fieldError">{askingProblem}</p> : null}
-      <p className="muted small">This is the sale price buyers see. On a sold card, it is also used if Sold price is left blank.</p>
 
       <p className="label">Status</p>
       <div className="chips" role="group" aria-label="Status">
@@ -384,7 +272,6 @@ export function CardForm({
             <input id="sold" inputMode="decimal" autoComplete="off" value={sold} onChange={(event) => setSold(event.target.value)} placeholder="0.00" />
           </div>
           {soldProblem ? <p className="fieldError">{soldProblem}</p> : null}
-          <p className="muted small">What it sold for. Leave it blank to use the asking price.</p>
           <label htmlFor="sold-date">Sold date</label>
           <input id="sold-date" type="date" value={soldDate} onChange={(event) => setSoldDate(event.target.value)} />
         </>
@@ -404,30 +291,8 @@ export function CardForm({
       <label htmlFor="notes">Notes</label>
       <textarea id="notes" value={notes} rows={3} onChange={(event) => setNotes(event.target.value)} placeholder="Show, seller, anything you don't want on the buyer link" />
 
-      <div className="saveBar">
-        {saveError ? (
-          <div className="warn" role="alert" ref={saveAlertRef}>
-            <p>{saveError}</p>
-            {onSignIn && /sign in again/i.test(saveError) ? (
-              <button type="button" className="secondary" onClick={() => void onSignIn().catch((reason) => showSaveError(reason instanceof Error ? reason.message : "Google sign-in didn't finish."))}>Sign in again</button>
-            ) : null}
-          </div>
-        ) : null}
-        <button
-          className="primary big"
-          type="submit"
-          disabled={saving}
-          onPointerDown={(event) => {
-            // A phone keyboard closes on touch and the page jumps, so the click never hits Save.
-            if (event.pointerType === "mouse" || event.button !== 0) return;
-            event.preventDefault();
-            void onSubmit();
-          }}
-        >
-          {saving ? "Saving…" : "Save card"}
-        </button>
-        <button className="ghost full" type="button" onClick={onCancel}>Cancel</button>
-      </div>
+      <button className="primary big" type="submit" disabled={saving}>{saving ? "Saving…" : "Save card"}</button>
+      <button className="ghost full" type="button" onClick={onCancel}>Cancel</button>
     </form>
   );
 }
