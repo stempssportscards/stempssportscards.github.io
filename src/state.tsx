@@ -16,7 +16,7 @@ import {
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, identifyCard, readErrorKind } from "./lib/gemini.ts";
 import { runReadQueue } from "./lib/readQueue.ts";
 import { applyRead, draftCard, isListable, isReading, markFailed, nextDraftFlag, queueAll, runPool } from "./lib/drafts.ts";
-import { SAVE_TIMEOUT_MS, withDeadline } from "./lib/deadline.ts";
+import { PHOTO_SAVE_TIMEOUT_MS, SAVE_TIMEOUT_MS, withAbortDeadline } from "./lib/deadline.ts";
 import { readQuantity } from "./lib/money.ts";
 import { blobToDataUrl, fileToJpeg } from "./lib/images.ts";
 import { shareHash, toPublicCatalog } from "./lib/share.ts";
@@ -142,6 +142,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const readRunningRef = useRef(false);
   const readerRef = useRef({ apiKey: "", relayUrl: "", model: DEFAULT_GEMINI_MODEL });
   const photos = useRef(new Map<string, string>());
+  const photoReads = useRef(new AbortController());
+  const savesInFlight = useRef(0);
   const folderId = useRef<string | null>(null);
   const collectionId = useRef<string | null>(null);
   const tokenRef = useRef<StoredToken | null>(null);
@@ -250,13 +252,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
     const current = requireToken();
     try {
-      const id = await withDeadline(writeJson(current.accessToken, {
+      const id = await withAbortDeadline((signal) => writeJson(current.accessToken, {
         id: collectionId.current,
         name: "collection.json",
         folderId: folder,
         role: "collection",
         data: { version: 1, cards: next },
-      }), SAVE_TIMEOUT_MS);
+      }, signal), SAVE_TIMEOUT_MS);
       collectionId.current = id;
       setCards(next);
     } catch (reason) {
@@ -297,19 +299,42 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         next: () => cardsRef.current.find(isReading) ?? null,
         waiting: () => cardsRef.current.filter(isReading).length,
         read: async (card, fallback) => {
-          const blob = await (async () => {
-            if (modeRef.current === "demo") return demoGetPhoto(card.photoId);
+          const stopped = () => modeRef.current !== startMode || (tokenRef.current?.accessToken ?? null) !== startToken;
+          for (;;) {
+            while (savesInFlight.current > 0) {
+              await new Promise((resolve) => setTimeout(resolve, 200));
+              if (stopped()) throw new Error("Stopped reading while a save was in progress.");
+            }
+            if (stopped()) throw new Error("Stopped reading while a save was in progress.");
+            if (modeRef.current === "demo") {
+              const blob = await demoGetPhoto(card.photoId);
+              if (!blob) throw new Error("The photo for this card is missing.");
+              const reader = readerRef.current;
+              const main = reader.model.trim() || DEFAULT_GEMINI_MODEL;
+              const model = fallback ? (main === FALLBACK_GEMINI_MODEL ? DEFAULT_GEMINI_MODEL : FALLBACK_GEMINI_MODEL) : main;
+              const result = await identifyCard(blob, { ...reader, model });
+              if (result.source === "mock") throw new Error("No card scanner is set up.");
+              return result;
+            }
             const current = tokenRef.current;
             if (!current) throw new Error("Sign in again to keep reading cards.");
-            return downloadFile(current.accessToken, card.photoId);
-          })();
-          if (!blob) throw new Error("The photo for this card is missing.");
-          const reader = readerRef.current;
-          const main = reader.model.trim() || DEFAULT_GEMINI_MODEL;
-          const model = fallback ? (main === FALLBACK_GEMINI_MODEL ? DEFAULT_GEMINI_MODEL : FALLBACK_GEMINI_MODEL) : main;
-          const result = await identifyCard(blob, { ...reader, model });
-          if (result.source === "mock") throw new Error("No card scanner is set up.");
-          return result;
+            const signal = photoReads.current.signal;
+            let blob: Blob;
+            try {
+              blob = await downloadFile(current.accessToken, card.photoId, signal);
+            } catch (error) {
+              // A save aborted this download so its small shelf write can get through. Try again after.
+              if (signal.aborted || savesInFlight.current > 0) continue;
+              throw error;
+            }
+            if (signal.aborted || savesInFlight.current > 0) continue;
+            const reader = readerRef.current;
+            const main = reader.model.trim() || DEFAULT_GEMINI_MODEL;
+            const model = fallback ? (main === FALLBACK_GEMINI_MODEL ? DEFAULT_GEMINI_MODEL : FALLBACK_GEMINI_MODEL) : main;
+            const result = await identifyCard(blob, { ...reader, model });
+            if (result.source === "mock") throw new Error("No card scanner is set up.");
+            return result;
+          }
         },
         saveRead: async (card, read) => {
           await persistQueued((list) => list.map((item) => (item.id === card.id ? applyRead(item, read) : item)));
@@ -445,6 +470,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
       },
       saveCard: async (input) => {
+        // A big photo download for the card on screen will starve a small shelf write on cellular.
+        photoReads.current.abort();
+        photoReads.current = new AbortController();
+        savesInFlight.current += 1;
+        try {
         const now = new Date().toISOString();
         const existing = input.id ? cardsRef.current.find((card) => card.id === input.id) : undefined;
         const id = existing?.id ?? crypto.randomUUID();
@@ -460,7 +490,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             const folder = folderId.current;
             if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
             const current = requireToken();
-            const uploaded = await withDeadline(uploadPhoto(current.accessToken, folder, id, input.photo), SAVE_TIMEOUT_MS);
+            const uploaded = await withAbortDeadline((signal) => uploadPhoto(current.accessToken, folder, id, input.photo!, signal), PHOTO_SAVE_TIMEOUT_MS);
             if (photoId && photoId !== uploaded) {
               if (photoShared) await unshareAnyone(current.accessToken, photoId).catch(() => undefined);
               await deleteFile(current.accessToken, photoId).catch(() => undefined);
@@ -497,6 +527,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         };
         await persistQueued((list) => (list.some((item) => item.id === id) ? list.map((item) => (item.id === id ? card : item)) : [card, ...list]));
         return id;
+        } finally {
+          savesInFlight.current -= 1;
+        }
       },
       addPhotos: async (files, onProgress, options) => {
         const autoRead = options?.autoRead === true;
@@ -656,7 +689,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         const current = tokenRef.current;
         if (!current) return null;
-        const blob = await downloadFile(current.accessToken, photoId);
+        const signal = photoReads.current.signal;
+        const blob = await downloadFile(current.accessToken, photoId, signal);
+        if (signal.aborted) return null;
         return rememberPhoto(photoId, blob);
       },
       getPhotoBlob: async (photoId) => {
@@ -664,7 +699,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (modeRef.current === "demo") return demoGetPhoto(photoId);
         const current = tokenRef.current;
         if (!current) return null;
-        return downloadFile(current.accessToken, photoId);
+        return downloadFile(current.accessToken, photoId, photoReads.current.signal);
       },
       persistGemini: async () => {
         const key = geminiKey.trim();

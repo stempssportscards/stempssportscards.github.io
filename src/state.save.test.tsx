@@ -30,27 +30,40 @@ const baseCard = {
   photoShared: false,
 };
 
-function installDrive(options: { upload?: (body: string) => Response | Promise<Response> } = {}) {
+function installDrive(options: {
+  upload?: (body: string, init?: RequestInit) => Response | Promise<Response>;
+  photoDownload?: (init?: RequestInit) => Response | Promise<Response>;
+  photoUpload?: (init?: RequestInit) => Response | Promise<Response>;
+} = {}) {
   const patched: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const query = decodeURIComponent(url);
+    const method = init?.method ?? "GET";
     if (url.includes("config.json")) {
       return jsonResponse({ googleClientId: "test.apps.googleusercontent.com", googleApiKey: "", geminiRelayUrl: "" });
     }
     if (query.includes("value='root'")) return jsonResponse({ files: [{ id: "folder-1" }] });
     if (query.includes("value='collection'")) return jsonResponse({ files: [{ id: "col-1" }] });
     if (query.includes("value='share'") || query.includes("value='settings'")) return jsonResponse({ files: [] });
-    if (url.includes("/files/col-1") && url.includes("alt=media") && (!init?.method || init.method === "GET")) {
+    if (url.includes("/files/photo-1") && url.includes("alt=media")) {
+      if (options.photoDownload) return options.photoDownload(init);
+      return new Response(new Blob(["photo"]));
+    }
+    if (url.includes("/files/col-1") && url.includes("alt=media") && method === "GET") {
       return jsonResponse({ version: 1, cards: [baseCard] });
     }
-    if (url.includes("uploadType=media") && init?.method === "PATCH") {
-      const body = String(init.body ?? "");
+    if (url.includes("uploadType=media") && method === "PATCH") {
+      const body = String(init?.body ?? "");
       patched.push(body);
-      if (options.upload) return options.upload(body);
+      if (options.upload) return options.upload(body, init);
       return jsonResponse({ id: "col-1" });
     }
-    return jsonResponse({ error: { message: `unmocked ${init?.method ?? "GET"} ${url}` } }, 500);
+    if (url.includes("uploadType=multipart") && method === "POST") {
+      if (options.photoUpload) return options.photoUpload(init);
+      return jsonResponse({ id: "photo-new" });
+    }
+    return jsonResponse({ error: { message: `unmocked ${method} ${url}` } }, 500);
   }));
   return patched;
 }
@@ -140,8 +153,15 @@ describe("Drive save", () => {
     installDrive();
     signIn(Date.now() + 60 * 60 * 1000);
     const shelf = await openShelf();
+    let hungSignal: AbortSignal | undefined;
+    let finishHang: ((value: Response) => void) | undefined;
     installDrive({
-      upload: () => new Promise(() => undefined),
+      upload: (_body, init) => {
+        hungSignal = init?.signal ?? undefined;
+        return new Promise((resolve) => {
+          finishHang = resolve;
+        });
+      },
     });
     vi.useFakeTimers();
     const pending = shelf.saveCard({ ...priceEdit, askingCents: 4000 });
@@ -151,6 +171,8 @@ describe("Drive save", () => {
     expect(saw).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await expect(pending).rejects.toThrow(/Saving took too long/);
+    expect(hungSignal?.aborted).toBe(true);
+    finishHang?.(jsonResponse({ id: "col-1" }));
     vi.useRealTimers();
     await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.askingCents).toBe(1500));
     installDrive();
@@ -177,6 +199,73 @@ describe("Drive save", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(shelf.cards.find((card: Card) => card.id === "c1")?.askingCents).toBe(1500);
   }, 3_000);
+
+  it("saves a quantity change with blank prices without re-uploading a large photo", async () => {
+    installDrive();
+    signIn(Date.now() + 60 * 60 * 1000);
+    const shelf = await openShelf();
+    const big = new Blob([new Uint8Array(256 * 1024)]);
+    await shelf.saveCard({
+      ...priceEdit,
+      buyCents: null,
+      askingCents: null,
+      quantity: 2,
+      photo: null,
+    });
+    const calls = vi.mocked(fetch).mock.calls;
+    const photoPosts = calls.filter((call) => String(call[0]).includes("uploadType=multipart"));
+    expect(photoPosts).toHaveLength(0);
+    expect(big.size).toBeGreaterThan(100_000);
+    const patch = calls.find((call) => String(call[0]).includes("uploadType=media") && call[1]?.method === "PATCH");
+    const body = String(patch?.[1]?.body ?? "");
+    expect(body.length).toBeLessThan(5_000);
+    const saved = JSON.parse(body) as { cards: { quantity: number; buyCents: number | null; askingCents: number | null }[] };
+    expect(saved.cards[0]?.quantity).toBe(2);
+    expect(saved.cards[0]?.buyCents).toBeNull();
+    expect(saved.cards[0]?.askingCents).toBeNull();
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.quantity).toBe(2));
+  });
+
+  it("aborts a huge photo download so a quantity save can finish, and gives a new photo longer than 15s", async () => {
+    let downloadSignal: AbortSignal | undefined;
+    installDrive({
+      photoDownload: (init) => {
+        downloadSignal = init?.signal ?? undefined;
+        return new Promise(() => undefined);
+      },
+    });
+    signIn(Date.now() + 60 * 60 * 1000);
+    const shelf = await openShelf();
+    const downloading = shelf.ensurePhoto("photo-1");
+    await waitFor(() => expect(downloadSignal).toBeTruthy());
+    await shelf.saveCard({ ...priceEdit, quantity: 2, photo: null });
+    expect(downloadSignal?.aborted).toBe(true);
+    void downloading.catch(() => undefined);
+
+    let releasePhoto: (value: Response) => void = () => undefined;
+    installDrive({
+      photoUpload: () => new Promise((resolve) => {
+        releasePhoto = resolve;
+      }),
+    });
+    vi.useFakeTimers();
+    const pending = shelf.saveCard({
+      ...priceEdit,
+      quantity: 2,
+      buyCents: null,
+      askingCents: null,
+      photo: new Blob([new Uint8Array(256 * 1024)]),
+    });
+    const saw = vi.fn();
+    pending.then(saw, saw);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(saw).not.toHaveBeenCalled();
+    releasePhoto(jsonResponse({ id: "photo-big" }));
+    await pending;
+    vi.useRealTimers();
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.quantity).toBe(2));
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.photoId).toBe("photo-big"));
+  });
 
   it("shows a signed-out failure when Drive rejects the token", async () => {
     installDrive({

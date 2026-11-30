@@ -94,6 +94,7 @@ export async function ensureFolder(token: string): Promise<string> {
 export async function writeJson(
   token: string,
   options: { id: string | null; name: string; folderId: string; role: string; data: unknown },
+  signal?: AbortSignal,
 ): Promise<string> {
   const text = JSON.stringify(options.data);
   if (options.id) {
@@ -101,6 +102,7 @@ export async function writeJson(
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: text,
+      signal,
     });
     if (!response.ok) throw new Error(await googleMessage(response));
     return options.id;
@@ -119,6 +121,7 @@ export async function writeJson(
     method: "POST",
     headers: { "Content-Type": packed.contentType },
     body: packed.body,
+    signal,
   });
   if (!response.ok) throw new Error(await googleMessage(response));
   const json = (await response.json()) as { id: string };
@@ -131,7 +134,7 @@ export async function readJson<T>(token: string, id: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function uploadPhoto(token: string, folderId: string, cardId: string, blob: Blob): Promise<string> {
+export async function uploadPhoto(token: string, folderId: string, cardId: string, blob: Blob, signal?: AbortSignal): Promise<string> {
   const packed = multipart(
     {
       name: `${cardId}.jpg`,
@@ -146,14 +149,15 @@ export async function uploadPhoto(token: string, folderId: string, cardId: strin
     method: "POST",
     headers: { "Content-Type": packed.contentType },
     body: packed.body,
+    signal,
   });
   if (!response.ok) throw new Error(await googleMessage(response));
   const json = (await response.json()) as { id: string };
   return json.id;
 }
 
-export async function downloadFile(token: string, id: string): Promise<Blob> {
-  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${id}?alt=media`);
+export async function downloadFile(token: string, id: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { signal });
   if (!response.ok) throw new Error(await googleMessage(response));
   return response.blob();
 }

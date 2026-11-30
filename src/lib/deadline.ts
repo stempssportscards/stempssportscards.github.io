@@ -1,4 +1,6 @@
 export const SAVE_TIMEOUT_MS = 15_000;
+/** A new photo can be large. Metadata edits stay on the short timer. */
+export const PHOTO_SAVE_TIMEOUT_MS = 120_000;
 
 export const SAVE_TOO_LONG = "Saving took too long. Check your connection and tap Save card again. Your edits are still on this screen.";
 
@@ -24,6 +26,28 @@ export function withDeadline<T>(promise: Promise<T>, ms = SAVE_TIMEOUT_MS, messa
         clearTimeout(timer);
         reject(error);
       },
+    );
+  });
+}
+
+/** Like {@link withDeadline}, and aborts `work`'s fetch so a retry is not stuck behind it. */
+export function withAbortDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms = SAVE_TIMEOUT_MS, message = SAVE_TOO_LONG): Promise<T> {
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (settle: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      settle();
+    };
+    const timer = setTimeout(() => {
+      controller.abort();
+      finish(() => reject(new Error(message)));
+    }, ms);
+    work(controller.signal).then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(controller.signal.aborted ? new Error(message) : error)),
     );
   });
 }
