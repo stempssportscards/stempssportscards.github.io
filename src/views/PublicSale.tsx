@@ -50,9 +50,17 @@ export function PublicSale({ catalog, demo = false }: { catalog: PublicCatalog; 
 }
 
 function SaleCard({ card }: { card: PublicCard }) {
+  const [side, setSide] = useState<"front" | "back">("front");
+  const url = side === "back" && card.backPhotoUrl ? card.backPhotoUrl : card.photoUrl;
   return (
     <article className="card saleCard">
-      <CardPhoto url={card.photoUrl} alt={cardTitle(card.player)} />
+      <CardPhoto url={url} alt={side === "back" ? `${cardTitle(card.player)}, back` : cardTitle(card.player)} />
+      {card.backPhotoUrl ? (
+        <div className="chips" role="group" aria-label="Card side">
+          <button type="button" className={side === "front" ? "chip on" : "chip"} aria-pressed={side === "front"} onClick={() => setSide("front")}>Front</button>
+          <button type="button" className={side === "back" ? "chip on" : "chip"} aria-pressed={side === "back"} onClick={() => setSide("back")}>Back</button>
+        </div>
+      ) : null}
       <div className="saleBody">
         <h2>{cardTitle(card.player)}</h2>
         <p className="muted">{cardSubtitle(card) || "Sports card"}</p>

@@ -134,13 +134,20 @@ export async function readJson<T>(token: string, id: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function uploadPhoto(token: string, folderId: string, cardId: string, blob: Blob, signal?: AbortSignal): Promise<string> {
+export async function uploadPhoto(
+  token: string,
+  folderId: string,
+  cardId: string,
+  blob: Blob,
+  signal?: AbortSignal,
+  side: "front" | "back" = "front",
+): Promise<string> {
   const packed = multipart(
     {
-      name: `${cardId}.jpg`,
+      name: side === "back" ? `${cardId}-back.jpg` : `${cardId}.jpg`,
       parents: [folderId],
       mimeType: "image/jpeg",
-      appProperties: { app: APP, role: "photo", cardId },
+      appProperties: side === "back" ? { app: APP, role: "photo", cardId, side: "back" } : { app: APP, role: "photo", cardId },
     },
     blob,
     "image/jpeg",

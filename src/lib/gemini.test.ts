@@ -70,6 +70,27 @@ describe("identifyCard", () => {
     const url = String(fetchMock.mock.calls[0]?.[0]);
     expect(url).toContain("generativelanguage.googleapis.com");
     expect(url).toContain("personal-key");
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { contents: { parts: { text?: string; inlineData?: unknown }[] }[] };
+    expect(body.contents[0]?.parts.filter((part) => part.inlineData).length).toBe(1);
+    expect(body.contents[0]?.parts[0]?.text ?? "").not.toMatch(/second photo/);
+  });
+
+  it("sends the back photo in the same read, still one request", async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"player":"A","year":"2020","setName":"Prizm","cardNumber":"15","parallel":"Silver","grade":""}' }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await identifyCard(new Blob(["front"], { type: "image/jpeg" }), { apiKey: "personal-key" }, new Blob(["back"], { type: "image/jpeg" }));
+    expect(result.cardNumber).toBe("15");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { contents: { parts: { text?: string; inlineData?: unknown }[] }[] };
+    expect(body.contents[0]?.parts.filter((part) => part.inlineData).length).toBe(2);
+    expect(body.contents[0]?.parts[0]?.text).toMatch(/Prefer the back for the card number/);
   });
 
   it("posts to the relay as text/plain when there is no personal key", async () => {
@@ -82,6 +103,7 @@ describe("identifyCard", () => {
       expect(body.mimeType).toBe("image/jpeg");
       expect(body.prompt).toMatch(/sports trading card/);
       expect(body.model).toBe("gemini-3.5-flash-lite");
+      expect(body.backImage).toBeUndefined();
       return new Response(
         JSON.stringify({
           ok: true,

@@ -63,6 +63,7 @@ function installDrive(options: {
       if (options.photoUpload) return options.photoUpload(init);
       return jsonResponse({ id: "photo-new" });
     }
+    if (method === "DELETE") return new Response(null, { status: 204 });
     return jsonResponse({ error: { message: `unmocked ${method} ${url}` } }, 500);
   }));
   return patched;
@@ -275,5 +276,40 @@ describe("Drive save", () => {
     const shelf = await openShelf();
     await expect(shelf.saveCard(priceEdit)).rejects.toThrow(/Google signed you out/);
     expect(shelf.cards.find((card: Card) => card.id === "c1")?.askingCents).toBe(1500);
+  });
+
+  it("stores an optional back photo in Drive and can save or remove it without touching the front", async () => {
+    installDrive();
+    signIn(Date.now() + 60 * 60 * 1000);
+    const shelf = await openShelf();
+    const back = new Blob([new Uint8Array(32 * 1024)], { type: "image/jpeg" });
+    await shelf.saveCard({ ...priceEdit, photo: null, backPhoto: back });
+    const calls = vi.mocked(fetch).mock.calls;
+    const uploads = calls.filter((call) => String(call[0]).includes("uploadType=multipart") && call[1]?.method === "POST");
+    expect(uploads).toHaveLength(1);
+    const patch = calls.find((call) => String(call[0]).includes("uploadType=media") && call[1]?.method === "PATCH");
+    const saved = JSON.parse(String(patch?.[1]?.body)) as { cards: { photoId: string; backPhotoId?: string; quantity?: number }[] };
+    expect(saved.cards[0]?.photoId).toBe("photo-1");
+    expect(saved.cards[0]?.backPhotoId).toBe("photo-new");
+    expect(String(patch?.[1]?.body).length).toBeLessThan(5_000);
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.backPhotoId).toBe("photo-new"));
+
+    installDrive();
+    await shelf.saveCard({ ...priceEdit, photo: null, quantity: 2 });
+    const later = vi.mocked(fetch).mock.calls;
+    expect(later.filter((call) => String(call[0]).includes("uploadType=multipart"))).toHaveLength(0);
+    const kept = JSON.parse(String(later.find((call) => call[1]?.method === "PATCH")?.[1]?.body)) as { cards: { backPhotoId?: string; quantity?: number; photoId: string }[] };
+    expect(kept.cards[0]?.photoId).toBe("photo-1");
+    expect(kept.cards[0]?.backPhotoId).toBe("photo-new");
+    expect(kept.cards[0]?.quantity).toBe(2);
+
+    installDrive();
+    await shelf.saveCard({ ...priceEdit, photo: null, removeBack: true });
+    const removed = vi.mocked(fetch).mock.calls;
+    expect(removed.some((call) => call[1]?.method === "DELETE" && String(call[0]).includes("photo-new"))).toBe(true);
+    const cleared = JSON.parse(String(removed.find((call) => call[1]?.method === "PATCH")?.[1]?.body)) as { cards: { backPhotoId?: string; photoId: string }[] };
+    expect(cleared.cards[0]?.photoId).toBe("photo-1");
+    expect(cleared.cards[0]?.backPhotoId).toBeUndefined();
+    await waitFor(() => expect(library?.cards.find((card: Card) => card.id === "c1")?.backPhotoId).toBeUndefined());
   });
 });

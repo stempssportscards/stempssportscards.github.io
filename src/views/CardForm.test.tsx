@@ -75,6 +75,8 @@ describe("CardForm", () => {
     expect(saved?.askingCents).toBe(2500);
     expect(saved?.status).toBe("for_sale");
     expect(saved?.photo).toBeInstanceOf(Blob);
+    expect(saved?.backPhoto).toBeNull();
+    expect(saved?.removeBack).toBe(false);
   });
 
   it("shows realized profit from sold price minus buy price", () => {
@@ -224,5 +226,55 @@ describe("CardForm", () => {
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0]?.quantity).toBe(3);
     expect(save.mock.calls[0]?.[0]?.askingCents).toBe(2000);
+  });
+
+  it("saves with no back photo, and can attach or remove one", async () => {
+    const save = vi.fn<(input: CardInput) => Promise<void>>(async () => undefined);
+    const { unmount } = render(
+      <CardForm initial={card()} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByText("No back photo")).toBeTruthy();
+    const backInput = screen.getByLabelText("Take back photo") as HTMLInputElement;
+    expect(backInput.getAttribute("capture")).toBe("environment");
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.photo).toBeNull();
+    expect(save.mock.calls[0]?.[0]?.backPhoto).toBeNull();
+    expect(save.mock.calls[0]?.[0]?.removeBack).toBe(false);
+    unmount();
+
+    save.mockClear();
+    const attached = render(
+      <CardForm initial={card()} initialPhotoUrl={null} identify={async () => mockIdentification()} onSave={save} onCancel={() => undefined} />,
+    );
+    const file = new File(["back"], "back.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Back photo library"), { target: { files: [file] } });
+    expect(await screen.findByAltText("Back of the card")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.backPhoto).toBeInstanceOf(Blob);
+    expect(save.mock.calls[0]?.[0]?.photo).toBeNull();
+    attached.unmount();
+
+    save.mockClear();
+    render(
+      <CardForm
+        initial={card({ backPhotoId: "back-1" })}
+        initialPhotoUrl={null}
+        initialBackPhotoUrl="back.jpg"
+        identify={async () => mockIdentification()}
+        onSave={save}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(screen.getByAltText("Back of the card")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove back photo" }));
+    expect(screen.queryByAltText("Back of the card")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save card" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0]?.backPhoto).toBeNull();
+    expect(save.mock.calls[0]?.[0]?.removeBack).toBe(true);
+    expect(save.mock.calls[0]?.[0]?.photo).toBeNull();
   });
 });

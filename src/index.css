@@ -192,6 +192,11 @@ button.slim { min-height: 40px; padding: 4px 0; }
 .photoPick img, .heroPhoto, .saleCard img { width: 100%; max-height: 320px; object-fit: contain; background: #000; border-radius: 14px; }
 .photoMissing { display: grid; place-items: center; min-height: 160px; border: 1px dashed var(--line); border-radius: 14px; color: var(--mut); background: #000; }
 .photoMissing.tall { min-height: 240px; }
+.photoMissing.compact { min-height: 96px; }
+.photoLabel { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-weight: 800; }
+.optionalTag { color: var(--mut); font-size: 0.82rem; font-weight: 700; }
+.backPick { margin-top: 14px; }
+.photoFlip .chips { margin-top: 8px; }
 .money { display: flex; align-items: center; gap: 8px; border: 1.5px solid #5a4a28; border-radius: 12px; background: var(--card); padding-left: 14px; }
 .money span { color: var(--goldLt); font-weight: 800; }
 .money input { border: none; background: transparent; min-height: 50px; }

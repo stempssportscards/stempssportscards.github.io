@@ -22,6 +22,7 @@ export function parseCard(raw: unknown): Card | null {
     createdAt: str(record.createdAt) || new Date(0).toISOString(),
     updatedAt: str(record.updatedAt) || new Date(0).toISOString(),
     photoId: str(record.photoId),
+    ...(typeof record.backPhotoId === "string" && record.backPhotoId ? { backPhotoId: record.backPhotoId } : {}),
     player: str(record.player),
     year: str(record.year),
     setName: str(record.setName),
@@ -37,6 +38,7 @@ export function parseCard(raw: unknown): Card | null {
     ...(readQuantity(record.quantity) != null ? { quantity: readQuantity(record.quantity) } : {}),
     status,
     photoShared: record.photoShared === true,
+    ...(record.backPhotoShared === true && typeof record.backPhotoId === "string" && record.backPhotoId ? { backPhotoShared: true } : {}),
     ...(record.draft === true ? { draft: true } : {}),
     ...(record.bulk === true ? { bulk: true } : {}),
     ...(record.readState === "pending" || record.readState === "failed" ? { readState: record.readState } : {}),
@@ -55,10 +57,16 @@ export function publicPhotoUrl(fileId: string): string {
   return `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`;
 }
 
-export function toPublicCatalog(cards: Card[], photoUrl: (card: Card) => string, updatedAt = new Date().toISOString()): PublicCatalog {
+export function toPublicCatalog(
+  cards: Card[],
+  photoUrl: (card: Card) => string,
+  updatedAt = new Date().toISOString(),
+  backPhotoUrl?: (card: Card) => string | null,
+): PublicCatalog {
   const listed: PublicCard[] = [];
   for (const card of cards) {
     if (!isListable(card)) continue;
+    const back = backPhotoUrl?.(card);
     listed.push({
       id: card.id,
       player: card.player,
@@ -70,6 +78,7 @@ export function toPublicCatalog(cards: Card[], photoUrl: (card: Card) => string,
       askingCents: card.askingCents,
       ...(cardQuantity(card) > 1 ? { quantity: cardQuantity(card) } : {}),
       photoUrl: photoUrl(card),
+      ...(back ? { backPhotoUrl: back } : {}),
     });
   }
   return { version: 1, title: "Stemp's Sports Cards", updatedAt, cards: listed };
@@ -94,6 +103,7 @@ export function readPublicCatalog(raw: unknown): PublicCatalog {
       askingCents: cents(row.askingCents),
       ...(readQuantity(row.quantity) != null ? { quantity: readQuantity(row.quantity) } : {}),
       photoUrl: str(row.photoUrl),
+      ...(typeof row.backPhotoUrl === "string" && row.backPhotoUrl ? { backPhotoUrl: row.backPhotoUrl } : {}),
     });
   }
   return {

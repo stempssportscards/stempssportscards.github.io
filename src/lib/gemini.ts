@@ -44,6 +44,17 @@ Return only JSON with these string fields: player, year, setName, cardNumber, pa
 - grade: the slab grade, such as PSA 10 or BGS 9.5. Empty if the card is raw.
 Use empty strings when a field is not visible. Do not invent a grade. Do not include prices.`;
 
+const BACK_HINT =
+  "\nA second photo is the back of the same card. Prefer the back for the card number, year, and set when they are printed there.";
+
+function promptFor(back: Blob | null | undefined): string {
+  return back ? `${PROMPT}${BACK_HINT}` : PROMPT;
+}
+
+async function imagePart(blob: Blob): Promise<{ inlineData: { mimeType: string; data: string } }> {
+  return { inlineData: { mimeType: blob.type || "image/jpeg", data: await blobToBase64(blob) } };
+}
+
 export function mockIdentification(): Identification {
   return {
     player: "Sample Player",
@@ -116,8 +127,12 @@ function isQuota(status: number, error: string): boolean {
   return status === 429 || /quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(error);
 }
 
-export async function identifyWithGemini(blob: Blob, apiKey: string, model = DEFAULT_GEMINI_MODEL): Promise<Identification> {
-  const data = await blobToBase64(blob);
+export async function identifyWithGemini(blob: Blob, apiKey: string, model = DEFAULT_GEMINI_MODEL, back?: Blob | null): Promise<Identification> {
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+    { text: promptFor(back) },
+    await imagePart(blob),
+  ];
+  if (back) parts.push(await imagePart(back));
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const generationConfig: { temperature: number; responseMimeType?: string } = {
     temperature: 0.2,
@@ -125,12 +140,7 @@ export async function identifyWithGemini(blob: Blob, apiKey: string, model = DEF
   };
   const payload = () =>
     JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: PROMPT }, { inlineData: { mimeType: blob.type || "image/jpeg", data } }],
-        },
-      ],
+      contents: [{ role: "user", parts }],
       generationConfig,
     });
 
@@ -159,8 +169,9 @@ export async function identifyWithGemini(blob: Blob, apiKey: string, model = DEF
   return { ...parseIdentification(text), source: "gemini" };
 }
 
-export async function identifyWithRelay(blob: Blob, relayUrl: string, model = DEFAULT_GEMINI_MODEL): Promise<Identification> {
+export async function identifyWithRelay(blob: Blob, relayUrl: string, model = DEFAULT_GEMINI_MODEL, back?: Blob | null): Promise<Identification> {
   const data = await blobToBase64(blob);
+  const backData = back ? await blobToBase64(back) : "";
   const response = await fetch(relayUrl, {
     method: "POST",
     headers: { "Content-Type": "text/plain" },
@@ -168,8 +179,9 @@ export async function identifyWithRelay(blob: Blob, relayUrl: string, model = DE
     body: JSON.stringify({
       image: data,
       mimeType: blob.type || "image/jpeg",
-      prompt: PROMPT,
+      prompt: promptFor(back),
       model,
+      ...(back ? { backImage: backData, backMimeType: back.type || "image/jpeg" } : {}),
     }),
   });
   const raw = await response.text();
@@ -194,11 +206,13 @@ export async function identifyWithRelay(blob: Blob, relayUrl: string, model = DE
 export async function identifyCard(
   blob: Blob,
   options: { apiKey?: string; relayUrl?: string; model?: string } = {},
+  back?: Blob | null,
 ): Promise<Identification> {
   const model = options.model?.trim() || DEFAULT_GEMINI_MODEL;
   const apiKey = options.apiKey?.trim() ?? "";
-  if (apiKey) return identifyWithGemini(blob, apiKey, model);
+  // One request either way. The background queue passes no back photo, so its pacing stays the same.
+  if (apiKey) return identifyWithGemini(blob, apiKey, model, back);
   const relayUrl = options.relayUrl?.trim() ?? "";
-  if (relayUrl) return identifyWithRelay(blob, relayUrl, model);
+  if (relayUrl) return identifyWithRelay(blob, relayUrl, model, back);
   return mockIdentification();
 }

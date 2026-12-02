@@ -79,11 +79,21 @@ function Editor({ id }: { id: string | null }) {
   const library = useLibrary();
   const card = id ? library.cards.find((item) => item.id === id) ?? null : null;
   const [photoUrl, setPhotoUrl] = useState<string | null>(card ? library.photoSrc(card.photoId) : null);
+  const [backPhotoUrl, setBackPhotoUrl] = useState<string | null>(card?.backPhotoId ? library.photoSrc(card.backPhotoId) : null);
   useEffect(() => {
     if (!card) return;
     let cancel = false;
     library.ensurePhoto(card.photoId).then((url) => {
       if (!cancel) setPhotoUrl(url);
+    }).catch(() => undefined);
+    if (!card.backPhotoId) {
+      setBackPhotoUrl(null);
+      return () => {
+        cancel = true;
+      };
+    }
+    library.ensurePhoto(card.backPhotoId).then((url) => {
+      if (!cancel) setBackPhotoUrl(url);
     }).catch(() => undefined);
     return () => {
       cancel = true;
@@ -105,13 +115,15 @@ function Editor({ id }: { id: string | null }) {
         key={card?.id ?? "new"}
         initial={card}
         initialPhotoUrl={photoUrl}
+        initialBackPhotoUrl={backPhotoUrl}
         loadPhoto={card ? () => library.getPhotoBlob(card.photoId) : undefined}
-        identify={(photo) =>
+        loadBackPhoto={card?.backPhotoId ? () => library.getPhotoBlob(card.backPhotoId ?? "") : undefined}
+        identify={(photo, back) =>
           identifyCard(photo, {
             apiKey: library.geminiKey,
             relayUrl: library.geminiRelayUrl,
             model: library.geminiModel,
-          })
+          }, back)
         }
         onCancel={() => go(card ? (needsDetails(card) ? "/needs" : needsPrices(card) ? "/prices" : `/card/${card.id}`) : "/")}
         onSignIn={library.mode === "drive" ? () => library.signIn() : undefined}

@@ -113,4 +113,24 @@ describe("buyer catalog", () => {
     expect(JSON.stringify(reread)).not.toContain("buyCents");
     expect(catalog.title).toBe("Stemp's Sports Cards");
   });
+
+  it("keeps cards with no back photo unchanged and publishes a back only when one exists", () => {
+    const old = parseCard({ id: "old", player: "Patrick Mahomes", photoId: "front" });
+    expect(old?.backPhotoId).toBeUndefined();
+    expect(JSON.stringify(old)).not.toContain("backPhoto");
+    const withBack = parseCard({ id: "both", player: "Patrick Mahomes", photoId: "front", backPhotoId: "back-file", backPhotoShared: true });
+    expect(withBack?.backPhotoId).toBe("back-file");
+    expect(withBack?.backPhotoShared).toBe(true);
+    const catalog = toPublicCatalog(
+      [card({ id: "plain" }), { ...card({ id: "flip" }), backPhotoId: "back-file" }],
+      (item) => `https://photos.example/${item.photoId}`,
+      "2026-12-02T00:00:00.000Z",
+      (item) => (item.backPhotoId ? `https://photos.example/${item.backPhotoId}` : null),
+    );
+    expect(catalog.cards.find((item) => item.id === "plain")?.backPhotoUrl).toBeUndefined();
+    expect(catalog.cards.find((item) => item.id === "flip")?.backPhotoUrl).toBe("https://photos.example/back-file");
+    const reread = readPublicCatalog({ cards: [{ id: "flip", player: "Patrick Mahomes", photoUrl: "https://photos.example/front", backPhotoUrl: "https://photos.example/back", buyCents: 5 }] });
+    expect(reread.cards[0]?.backPhotoUrl).toBe("https://photos.example/back");
+    expect(JSON.stringify(reread)).not.toContain("buyCents");
+  });
 });

@@ -26,28 +26,37 @@ function priceError(raw: string): string | null {
 export function CardForm({
   initial,
   initialPhotoUrl,
+  initialBackPhotoUrl = null,
   identify,
   loadPhoto,
+  loadBackPhoto,
   onSave,
   onCancel,
   onSignIn,
 }: {
   initial: Card | null;
   initialPhotoUrl: string | null;
-  identify: (photo: Blob) => Promise<Identification>;
+  initialBackPhotoUrl?: string | null;
+  identify: (photo: Blob, back?: Blob | null) => Promise<Identification>;
   loadPhoto?: () => Promise<Blob | null>;
+  loadBackPhoto?: () => Promise<Blob | null>;
   onSave: (input: CardInput) => Promise<void>;
   onCancel: () => void;
   onSignIn?: () => Promise<void>;
 }) {
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
+  const backCamera = useRef<HTMLInputElement>(null);
+  const backLibrary = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const saveAlertRef = useRef<HTMLDivElement>(null);
   const initialRef = useRef(initial);
   const saveLock = useRef(false);
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(initialPhotoUrl);
+  const [backBlob, setBackBlob] = useState<Blob | null>(null);
+  const [backPreview, setBackPreview] = useState<string | null>(initialBackPhotoUrl);
+  const [backRemoved, setBackRemoved] = useState(false);
   const [player, setPlayer] = useState(initial?.player ?? "");
   const [year, setYear] = useState(initial?.year ?? "");
   const [setName, setSetName] = useState(initial?.setName ?? "");
@@ -74,10 +83,21 @@ export function CardForm({
   }, [preview, initialPhotoUrl]);
 
   useEffect(() => {
+    return () => {
+      if (backPreview && backPreview !== initialBackPhotoUrl) URL.revokeObjectURL(backPreview);
+    };
+  }, [backPreview, initialBackPhotoUrl]);
+
+  useEffect(() => {
     if (!photoBlob && initialPhotoUrl) setPreview(initialPhotoUrl);
     // Only when the saved photo arrives; a newly picked photo wins.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPhotoUrl]);
+
+  useEffect(() => {
+    if (!backBlob && !backRemoved && initialBackPhotoUrl) setBackPreview(initialBackPhotoUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialBackPhotoUrl]);
 
   useEffect(() => {
     const previous = initialRef.current;
@@ -118,20 +138,38 @@ export function CardForm({
   const profitText = formatProfit(profit, copies);
   const query = compQuery({ player, year, setName, cardNumber, parallel, grade });
 
-  async function onFile(file: File | undefined) {
+  async function useJpeg(file: File | undefined, which: "front" | "back") {
     if (!file) return;
     setBanner(null);
     try {
       const jpeg = await fileToJpeg(file);
-      setPhotoBlob(jpeg);
       const url = URL.createObjectURL(jpeg);
-      setPreview((current) => {
-        if (current && current !== initialPhotoUrl) URL.revokeObjectURL(current);
+      if (which === "front") {
+        setPhotoBlob(jpeg);
+        setPreview((current) => {
+          if (current && current !== initialPhotoUrl) URL.revokeObjectURL(current);
+          return url;
+        });
+        return;
+      }
+      setBackBlob(jpeg);
+      setBackRemoved(false);
+      setBackPreview((current) => {
+        if (current && current !== initialBackPhotoUrl) URL.revokeObjectURL(current);
         return url;
       });
     } catch (reason) {
       setBanner(reason instanceof Error ? reason.message : "Could not use that photo.");
     }
+  }
+
+  function clearBack() {
+    setBackBlob(null);
+    setBackRemoved(true);
+    setBackPreview((current) => {
+      if (current && current !== initialBackPhotoUrl) URL.revokeObjectURL(current);
+      return null;
+    });
   }
 
   function apply(result: Identification) {
@@ -157,7 +195,15 @@ export function CardForm({
         setBanner("Add a photo first.");
         return;
       }
-      apply(await identify(blob));
+      let back = backBlob;
+      if (!back && !backRemoved && loadBackPhoto) {
+        try {
+          back = await loadBackPhoto();
+        } catch {
+          back = null;
+        }
+      }
+      apply(await identify(blob, back));
     } catch (reason) {
       setBanner(reason instanceof Error ? reason.message : "Could not read the card.");
     } finally {
@@ -242,6 +288,8 @@ export function CardForm({
         quantity: Number(nextQuantity),
         status,
         photo: photoBlob,
+        backPhoto: backBlob,
+        removeBack: backRemoved && !backBlob,
       });
     } catch (reason) {
       saveLock.current = false;
@@ -273,7 +321,10 @@ export function CardForm({
     || asking !== centsToInput(baseline?.askingCents ?? null)
     || sold !== centsToInput(baseline?.soldCents ?? null)
     || soldDate !== dateInput(baseline?.soldDate)
-    || status !== (baseline?.status ?? "owned");
+    || status !== (baseline?.status ?? "owned")
+    || photoBlob != null
+    || backBlob != null
+    || backRemoved;
 
   useEffect(() => {
     if (!dirty) return;
@@ -301,13 +352,29 @@ export function CardForm({
       }}
     >
       <div className="photoPick">
-        {preview ? <img src={preview} alt="Selected card" /> : <div className="photoMissing">Add a photo</div>}
+        <p className="photoLabel">Front</p>
+        {preview ? <img src={preview} alt="Front of the card" /> : <div className="photoMissing">Add a photo</div>}
         <div className="row">
           <button type="button" className="secondary" onClick={() => camera.current?.click()}>Take photo</button>
           <button type="button" className="secondary" onClick={() => library.current?.click()}>Photo library</button>
         </div>
-        <input ref={camera} aria-label="Take photo" type="file" accept="image/*" capture="environment" hidden onChange={(event) => void onFile(event.target.files?.[0])} />
-        <input ref={library} aria-label="Photo library" type="file" accept="image/*" hidden onChange={(event) => void onFile(event.target.files?.[0])} />
+        <input ref={camera} aria-label="Take photo" type="file" accept="image/*" capture="environment" hidden onChange={(event) => void useJpeg(event.target.files?.[0], "front")} />
+        <input ref={library} aria-label="Photo library" type="file" accept="image/*" hidden onChange={(event) => void useJpeg(event.target.files?.[0], "front")} />
+      </div>
+
+      <div className="photoPick backPick">
+        <p className="photoLabel">Back of the card <span className="optionalTag">Optional</span></p>
+        {backPreview ? <img src={backPreview} alt="Back of the card" /> : <div className="photoMissing compact">No back photo</div>}
+        <p className="muted small">You can save without a back. Add one later from this screen.</p>
+        <div className="row">
+          <button type="button" className="secondary" onClick={() => backCamera.current?.click()}>Take back photo</button>
+          <button type="button" className="secondary" onClick={() => backLibrary.current?.click()}>Back from library</button>
+        </div>
+        {backPreview ? (
+          <button type="button" className="ghost full" onClick={clearBack}>Remove back photo</button>
+        ) : null}
+        <input ref={backCamera} aria-label="Take back photo" type="file" accept="image/*" capture="environment" hidden onChange={(event) => void useJpeg(event.target.files?.[0], "back")} />
+        <input ref={backLibrary} aria-label="Back photo library" type="file" accept="image/*" hidden onChange={(event) => void useJpeg(event.target.files?.[0], "back")} />
       </div>
 
       {initial?.draft && !initial.player.trim() ? (

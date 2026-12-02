@@ -5,11 +5,13 @@ import { go } from "../lib/route.ts";
 import { cardSubtitle, cardTitle } from "../lib/text.ts";
 import { useLibrary } from "../state.tsx";
 import type { CardStatus } from "../types.ts";
+import { PhotoFlip } from "./PhotoFlip.tsx";
 
 export function CardDetail({ id }: { id: string }) {
   const library = useLibrary();
   const card = library.cards.find((item) => item.id === id);
   const [src, setSrc] = useState<string | null>(null);
+  const [backSrc, setBackSrc] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,6 +21,15 @@ export function CardDetail({ id }: { id: string }) {
     let cancel = false;
     library.ensurePhoto(card.photoId).then((url) => {
       if (!cancel) setSrc(url);
+    }).catch(() => undefined);
+    if (!card.backPhotoId) {
+      setBackSrc(null);
+      return () => {
+        cancel = true;
+      };
+    }
+    library.ensurePhoto(card.backPhotoId).then((url) => {
+      if (!cancel) setBackSrc(url);
     }).catch(() => undefined);
     return () => {
       cancel = true;
@@ -88,7 +99,7 @@ export function CardDetail({ id }: { id: string }) {
 
   return (
     <main className="page withtabs">
-      {src ? <img className="heroPhoto" src={src} alt={cardTitle(shown.player)} /> : <div className="photoMissing tall">Photo unavailable</div>}
+      <PhotoFlip front={src} back={shown.backPhotoId ? backSrc : null} alt={cardTitle(shown.player)} />
       <h2 className="playerName">{cardTitle(shown.player)}</h2>
       <p className="muted">{cardSubtitle(shown) || "Sports card"}</p>
       <div className="chips" role="group" aria-label="Status">
@@ -117,7 +128,7 @@ export function CardDetail({ id }: { id: string }) {
         <div className="sheetBg" role="presentation" onClick={() => setConfirming(false)}>
           <div className="sheet" role="alertdialog" aria-labelledby="remove-title" onClick={(event) => event.stopPropagation()}>
             <h2 id="remove-title">Remove this card?</h2>
-            <p>The photo is deleted from {library.mode === "drive" ? "your Drive folder" : "this phone"} too.</p>
+            <p>The {shown.backPhotoId ? "photos are" : "photo is"} deleted from {library.mode === "drive" ? "your Drive folder" : "this phone"} too.</p>
             <button className="dangerFill big" type="button" disabled={busy} onClick={() => void remove()}>Remove</button>
             <button className="secondary big" type="button" onClick={() => setConfirming(false)}>Keep it</button>
           </div>

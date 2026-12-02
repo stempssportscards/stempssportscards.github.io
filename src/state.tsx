@@ -283,6 +283,48 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }
 
+  async function putCardPhoto(
+    cardId: string,
+    blob: Blob,
+    previousId: string,
+    wasShared: boolean,
+    side: "front" | "back",
+  ): Promise<{ id: string; shared: boolean }> {
+    if (modeRef.current === "demo") {
+      const nextId = previousId || crypto.randomUUID();
+      await demoPutPhoto(nextId, blob);
+      rememberPhoto(nextId, blob);
+      return { id: nextId, shared: false };
+    }
+    const folder = folderId.current;
+    if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
+    const current = requireToken();
+    const uploaded = await withAbortDeadline(
+      (signal) => uploadPhoto(current.accessToken, folder, cardId, blob, signal, side),
+      PHOTO_SAVE_TIMEOUT_MS,
+    );
+    if (previousId && previousId !== uploaded) {
+      if (wasShared) await unshareAnyone(current.accessToken, previousId).catch(() => undefined);
+      await deleteFile(current.accessToken, previousId).catch(() => undefined);
+    }
+    rememberPhoto(uploaded, blob);
+    return { id: uploaded, shared: false };
+  }
+
+  async function dropCardPhoto(fileId: string, wasShared: boolean): Promise<void> {
+    if (!fileId) return;
+    if (modeRef.current === "demo") {
+      await demoDeletePhoto(fileId);
+    } else {
+      const current = requireToken();
+      if (wasShared) await unshareAnyone(current.accessToken, fileId).catch(() => undefined);
+      await deleteFile(current.accessToken, fileId).catch(() => undefined);
+    }
+    const previous = photos.current.get(fileId);
+    if (previous) URL.revokeObjectURL(previous);
+    photos.current.delete(fileId);
+  }
+
   const apiKey = fileConfig.googleApiKey || apiKeyLocal;
   const canAutoRead = Boolean(geminiKey.trim() || fileConfig.geminiRelayUrl.trim());
   readerRef.current = { apiKey: geminiKey, relayUrl: fileConfig.geminiRelayUrl, model: geminiModel };
@@ -480,31 +522,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const id = existing?.id ?? crypto.randomUUID();
         let photoId = existing?.photoId ?? "";
         let photoShared = existing?.photoShared ?? false;
+        let backPhotoId = existing?.backPhotoId ?? "";
+        let backPhotoShared = existing?.backPhotoShared === true;
         if (!input.photo && !photoId) throw new Error("Add a photo of the card.");
         if (input.photo) {
-          if (modeRef.current === "demo") {
-            photoId = photoId || crypto.randomUUID();
-            await demoPutPhoto(photoId, input.photo);
-            rememberPhoto(photoId, input.photo);
-          } else {
-            const folder = folderId.current;
-            if (!folder) throw new AuthError("Sign in again before saving. Your edits are still on this screen.");
-            const current = requireToken();
-            const uploaded = await withAbortDeadline((signal) => uploadPhoto(current.accessToken, folder, id, input.photo!, signal), PHOTO_SAVE_TIMEOUT_MS);
-            if (photoId && photoId !== uploaded) {
-              if (photoShared) await unshareAnyone(current.accessToken, photoId).catch(() => undefined);
-              await deleteFile(current.accessToken, photoId).catch(() => undefined);
-            }
-            photoId = uploaded;
-            photoShared = false;
-            rememberPhoto(photoId, input.photo);
-          }
+          const stored = await putCardPhoto(id, input.photo, photoId, photoShared, "front");
+          photoId = stored.id;
+          photoShared = stored.shared;
+        }
+        if (input.backPhoto) {
+          const stored = await putCardPhoto(id, input.backPhoto, backPhotoId, backPhotoShared, "back");
+          backPhotoId = stored.id;
+          backPhotoShared = stored.shared;
+        } else if (input.removeBack && backPhotoId) {
+          await dropCardPhoto(backPhotoId, backPhotoShared);
+          backPhotoId = "";
+          backPhotoShared = false;
         }
         const card: Card = {
           id,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
           photoId,
+          ...(backPhotoId ? { backPhotoId, ...(backPhotoShared ? { backPhotoShared: true } : {}) } : {}),
           player: input.player.trim(),
           year: input.year.trim(),
           setName: input.setName.trim(),
@@ -615,29 +655,30 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       deleteCard: async (id) => {
         const card = cardsRef.current.find((item) => item.id === id);
         if (!card) return;
-        if (modeRef.current === "demo") {
-          await demoDeletePhoto(card.photoId);
-        } else {
-          const current = tokenRef.current;
-          if (!current) throw new Error("Sign in again before removing a card.");
-          if (card.photoShared) await unshareAnyone(current.accessToken, card.photoId).catch(() => undefined);
-          await deleteFile(current.accessToken, card.photoId).catch(() => undefined);
-        }
-        const previous = photos.current.get(card.photoId);
-        if (previous) URL.revokeObjectURL(previous);
-        photos.current.delete(card.photoId);
+        await dropCardPhoto(card.photoId, card.photoShared);
+        if (card.backPhotoId) await dropCardPhoto(card.backPhotoId, card.backPhotoShared === true);
         await persistQueued((list) => list.filter((item) => item.id !== id));
       },
       publish: async () => {
         const origin = `${window.location.origin}${window.location.pathname}`;
         if (modeRef.current === "demo") {
           const urls = new Map<string, string>();
+          const backs = new Map<string, string>();
           for (const card of cardsRef.current) {
             if (!isListable(card)) continue;
             const blob = await demoGetPhoto(card.photoId);
             urls.set(card.id, blob ? await blobToDataUrl(blob) : "");
+            if (card.backPhotoId) {
+              const back = await demoGetPhoto(card.backPhotoId);
+              if (back) backs.set(card.id, await blobToDataUrl(back));
+            }
           }
-          const catalog: PublicCatalog = toPublicCatalog(cardsRef.current, (card) => urls.get(card.id) ?? "");
+          const catalog: PublicCatalog = toPublicCatalog(
+            cardsRef.current,
+            (card) => urls.get(card.id) ?? "",
+            new Date().toISOString(),
+            (card) => backs.get(card.id) ?? null,
+          );
           saveDemoShare(catalog);
           setShareFileId("demo");
           return {
@@ -649,19 +690,42 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const folder = folderId.current;
         if (!current || !folder) throw new Error("Sign in again before publishing.");
         const shared = new Map<string, boolean>();
+        const backShared = new Map<string, boolean>();
         for (const card of cardsRef.current) {
           if (isListable(card)) {
             await shareAnyone(current.accessToken, card.photoId);
             shared.set(card.id, true);
-          } else if (card.photoShared) {
-            await unshareAnyone(current.accessToken, card.photoId);
-            shared.set(card.id, false);
+            if (card.backPhotoId) {
+              await shareAnyone(current.accessToken, card.backPhotoId);
+              backShared.set(card.id, true);
+            }
+          } else {
+            if (card.photoShared) {
+              await unshareAnyone(current.accessToken, card.photoId);
+              shared.set(card.id, false);
+            }
+            if (card.backPhotoShared && card.backPhotoId) {
+              await unshareAnyone(current.accessToken, card.backPhotoId);
+              backShared.set(card.id, false);
+            }
           }
         }
         const next = await persistQueued((list) =>
-          list.map((card) => (shared.has(card.id) ? { ...card, photoShared: shared.get(card.id) === true } : card)),
+          list.map((card) => {
+            if (!shared.has(card.id) && !backShared.has(card.id)) return card;
+            const copy: Card = { ...card };
+            if (shared.has(card.id)) copy.photoShared = shared.get(card.id) === true;
+            if (backShared.get(card.id) === true) copy.backPhotoShared = true;
+            else if (backShared.has(card.id)) delete copy.backPhotoShared;
+            return copy;
+          }),
         );
-        const catalog = toPublicCatalog(next, (card) => `https://lh3.googleusercontent.com/d/${encodeURIComponent(card.photoId)}=w1600`);
+        const catalog = toPublicCatalog(
+          next,
+          (card) => `https://lh3.googleusercontent.com/d/${encodeURIComponent(card.photoId)}=w1600`,
+          new Date().toISOString(),
+          (card) => (card.backPhotoId ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(card.backPhotoId)}=w1600` : null),
+        );
         const fileId = await writeJson(current.accessToken, {
           id: shareFileId,
           name: "for-sale.json",
