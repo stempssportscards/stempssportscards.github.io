@@ -330,3 +330,28 @@ body:has(.readBar) .withtabs { padding-bottom: calc(150px + env(safe-area-inset-
 .saveBar .warn p { margin: 0 0 8px; }
 body:has(.readBar) .saveBar { bottom: calc(132px + env(safe-area-inset-bottom)); }
 .block { display: block; }
+
+.selectBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+.selectBar .muted { flex: 1 1 auto; min-width: 6rem; }
+.selectActions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.selectActions button { flex: 1 1 140px; min-height: 48px; }
+.tick {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 2px solid var(--gold);
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+}
+.tick.on { background: var(--gold); }
+.tick.on::after {
+  content: "";
+  width: 7px;
+  height: 12px;
+  border: solid #1a1406;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.cardRow.picked { border-color: var(--gold); box-shadow: inset 3px 0 0 var(--gold); }

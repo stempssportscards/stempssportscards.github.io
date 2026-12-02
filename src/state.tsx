@@ -15,6 +15,7 @@ import {
 } from "./lib/drive.ts";
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, identifyCard, readErrorKind } from "./lib/gemini.ts";
 import { runReadQueue } from "./lib/readQueue.ts";
+import { deleteCardsFromShelf, type DeleteCardsResult } from "./lib/deleteCards.ts";
 import { applyRead, draftCard, isListable, isReading, markFailed, nextDraftFlag, queueAll, runPool } from "./lib/drafts.ts";
 import { PHOTO_SAVE_TIMEOUT_MS, SAVE_TIMEOUT_MS, withAbortDeadline } from "./lib/deadline.ts";
 import { readQuantity } from "./lib/money.ts";
@@ -90,6 +91,7 @@ export interface LibraryValue {
   readAll: () => Promise<number>;
   resumeReads: () => void;
   deleteCard: (id: string) => Promise<void>;
+  deleteCards: (ids: string[]) => Promise<DeleteCardsResult>;
   publish: () => Promise<PublishResult>;
   photoSrc: (photoId: string) => string | null;
   ensurePhoto: (photoId: string) => Promise<string | null>;
@@ -653,12 +655,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
       resumeReads: () => setReadPaused(null),
       deleteCard: async (id) => {
-        const card = cardsRef.current.find((item) => item.id === id);
-        if (!card) return;
-        await dropCardPhoto(card.photoId, card.photoShared);
-        if (card.backPhotoId) await dropCardPhoto(card.backPhotoId, card.backPhotoShared === true);
-        await persistQueued((list) => list.filter((item) => item.id !== id));
+        const result = await deleteCardsFromShelf([id], cardsRef.current, dropCardPhoto, persistQueued);
+        if (result.failed[0]) throw new Error(result.failed[0].message);
       },
+      deleteCards: (ids) => deleteCardsFromShelf(ids, cardsRef.current, dropCardPhoto, persistQueued),
       publish: async () => {
         const origin = `${window.location.origin}${window.location.pathname}`;
         if (modeRef.current === "demo") {

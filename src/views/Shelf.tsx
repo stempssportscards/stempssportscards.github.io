@@ -7,6 +7,8 @@ import { cardSubtitle, cardTitle } from "../lib/text.ts";
 import { useLibrary } from "../state.tsx";
 import type { Card } from "../types.ts";
 import { BulkAdd } from "./BulkAdd.tsx";
+import { DeleteSelectedDialog, SelectTick, SelectToolbar, useCardSelection } from "./cardSelect.tsx";
+import { formatDeleteFailures } from "../lib/deleteCards.ts";
 
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -19,8 +21,12 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
   const library = useLibrary();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>(initialFilter ?? "all");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [selectMsg, setSelectMsg] = useState<string | null>(null);
   const summary = summarize(library.cards);
   const visible = filterCards(library.cards, query, status);
+  const selection = useCardSelection(visible.map((card) => card.id));
   const drafts = filterCards(library.cards, "", "needs_details");
   const draftCount = drafts.length;
   const priceCount = library.cards.filter(needsPrices).length;
@@ -29,6 +35,31 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
   if (draftCount > 0 || status === "needs_details") filters.push({ id: "needs_details", label: `Needs details (${draftCount})` });
   if (priceCount > 0 || status === "needs_prices") filters.push({ id: "needs_prices", label: `Needs prices (${priceCount})` });
   const [readMsg, setReadMsg] = useState<string | null>(null);
+
+  function changeFilter(next: StatusFilter) {
+    if (next !== status) {
+      selection.cancel();
+      setConfirming(false);
+      setSelectMsg(null);
+    }
+    setStatus(next);
+  }
+
+  async function deleteSelected() {
+    if (selection.selected.size === 0) return;
+    setBusy(true);
+    setSelectMsg(null);
+    try {
+      const result = await library.deleteCards([...selection.selected]);
+      if (result.failed.length) setSelectMsg(formatDeleteFailures(result.failed, result.deleted.length));
+      else selection.cancel();
+    } catch (reason) {
+      setSelectMsg(reason instanceof Error ? reason.message : "Could not delete the cards.");
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
 
   async function readAll() {
     setReadMsg(null);
@@ -87,7 +118,7 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
       ) : null}
 
       {priceCount > 0 && status !== "needs_prices" ? (
-        <button type="button" className="card tap priceNudge" onClick={() => setStatus("needs_prices")}>
+        <button type="button" className="card tap priceNudge" onClick={() => changeFilter("needs_prices")}>
           <strong>Needs prices ({priceCount})</strong>
           <span className="muted small">Read and ready. Add what you paid and your asking price.</span>
         </button>
@@ -99,7 +130,7 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
             <h3>Needs details ({draftCount})</h3>
             <span className="row tight">
               {readAllButton}
-              <button type="button" className="ghost slim" onClick={() => setStatus("needs_details")}>See all</button>
+              <button type="button" className="ghost slim" onClick={() => changeFilter("needs_details")}>See all</button>
             </span>
           </div>
           {readMsg ? <p className="muted small">{readMsg}</p> : null}
@@ -119,7 +150,7 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
 
       <div className="chips" role="group" aria-label="Filter">
         {filters.map((filter) => (
-          <button key={filter.id} type="button" className={status === filter.id ? "chip on" : "chip"} aria-pressed={status === filter.id} onClick={() => setStatus(filter.id)}>
+          <button key={filter.id} type="button" className={status === filter.id ? "chip on" : "chip"} aria-pressed={status === filter.id} onClick={() => changeFilter(filter.id)}>
             {filter.label}
           </button>
         ))}
@@ -167,10 +198,33 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
       ) : (
       <>
       {status === "needs_prices" && visible.length > 0 ? <p className="muted small">Tap a card to add what you paid and your asking price.</p> : null}
+      <SelectToolbar
+        selecting={selection.selecting}
+        selectedCount={selection.selected.size}
+        allSelected={selection.allSelected}
+        visibleCount={visible.length}
+        busy={busy}
+        onEnter={() => { setSelectMsg(null); selection.enter(); }}
+        onCancel={() => { setConfirming(false); setSelectMsg(null); selection.cancel(); }}
+        onSelectAll={selection.selectAll}
+        onClear={selection.clear}
+        onDelete={() => setConfirming(true)}
+      />
+      {selectMsg ? <p className="warn" role="alert">{selectMsg}</p> : null}
       <ul className="cardList">
         {visible.map((card) => (
           <li key={card.id}>
-            <button className="card tap cardRow" type="button" onClick={() => go(needsDetails(card) || status === "needs_prices" ? `/edit/${card.id}` : `/card/${card.id}`)}>
+            <button
+              className={`card tap cardRow${selection.selecting && selection.selected.has(card.id) ? " picked" : ""}`}
+              type="button"
+              aria-pressed={selection.selecting ? selection.selected.has(card.id) : undefined}
+              aria-label={selection.selecting ? `${selection.selected.has(card.id) ? "Deselect" : "Select"} ${cardTitle(card.player)}` : undefined}
+              onClick={() => {
+                if (selection.selecting) selection.toggle(card.id);
+                else go(needsDetails(card) || status === "needs_prices" ? `/edit/${card.id}` : `/card/${card.id}`);
+              }}
+            >
+              {selection.selecting ? <SelectTick on={selection.selected.has(card.id)} /> : null}
               <Thumb photoId={card.photoId} alt="" />
               <span className="grow">
                 <strong>{cardTitle(card.player)}</strong>
@@ -190,6 +244,14 @@ export function Shelf({ initialFilter }: { initialFilter?: StatusFilter }) {
           </li>
         ))}
       </ul>
+      {confirming ? (
+        <DeleteSelectedDialog
+          count={selection.selected.size}
+          busy={busy}
+          onConfirm={() => void deleteSelected()}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : null}
       </>
       )}
     </main>
