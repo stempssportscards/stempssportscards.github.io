@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SAVE_TIMEOUT_MS, withAbortDeadline, withDeadline } from "./deadline.ts";
+import { bestEffort, CLEANUP_TIMEOUT_MS, SAVE_TIMEOUT_MS, withAbortDeadline, withDeadline } from "./deadline.ts";
 
 describe("withDeadline", () => {
   afterEach(() => {
@@ -32,5 +32,40 @@ describe("withDeadline", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(signal?.aborted).toBe(true);
     await assertion;
+  });
+});
+
+describe("bestEffort", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("gives up on cleanup that never settles, aborts it, and does not throw", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let signal: AbortSignal | undefined;
+    const pending = bestEffort("Deleting the card photo", (next) => {
+      signal = next;
+      return new Promise(() => undefined);
+    });
+    const settled = vi.fn();
+    pending.then(settled);
+    await vi.advanceTimersByTimeAsync(CLEANUP_TIMEOUT_MS - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toBe(false);
+    expect(signal?.aborted).toBe(true);
+    expect(warn).toHaveBeenCalledWith("Deleting the card photo skipped:", "Deleting the card photo took too long");
+  });
+
+  it("logs and ignores a cleanup failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(bestEffort("Unsharing", () => Promise.reject(new Error("403")))).resolves.toBe(false);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("reports success when the cleanup finishes", async () => {
+    await expect(bestEffort("Deleting", () => Promise.resolve("ok"))).resolves.toBe(true);
   });
 });

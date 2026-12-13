@@ -17,7 +17,7 @@ import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, identifyCard, readErrorKin
 import { runReadQueue } from "./lib/readQueue.ts";
 import { deleteCardsFromShelf, type DeleteCardsResult } from "./lib/deleteCards.ts";
 import { applyRead, draftCard, isListable, isReading, markFailed, nextDraftFlag, queueAll, runPool } from "./lib/drafts.ts";
-import { PHOTO_SAVE_TIMEOUT_MS, SAVE_TIMEOUT_MS, withAbortDeadline } from "./lib/deadline.ts";
+import { bestEffort, PHOTO_SAVE_TIMEOUT_MS, SAVE_TIMEOUT_MS, withAbortDeadline } from "./lib/deadline.ts";
 import { readQuantity } from "./lib/money.ts";
 import { blobToDataUrl, fileToJpeg } from "./lib/images.ts";
 import { shareHash, toPublicCatalog } from "./lib/share.ts";
@@ -306,8 +306,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       PHOTO_SAVE_TIMEOUT_MS,
     );
     if (previousId && previousId !== uploaded) {
-      if (wasShared) await unshareAnyone(current.accessToken, previousId).catch(() => undefined);
-      await deleteFile(current.accessToken, previousId).catch(() => undefined);
+      if (wasShared) await bestEffort("Unsharing the old card photo", (signal) => unshareAnyone(current.accessToken, previousId, signal));
+      await bestEffort("Deleting the old card photo", (signal) => deleteFile(current.accessToken, previousId, signal));
     }
     rememberPhoto(uploaded, blob);
     return { id: uploaded, shared: false };
@@ -319,8 +319,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       await demoDeletePhoto(fileId);
     } else {
       const current = requireToken();
-      if (wasShared) await unshareAnyone(current.accessToken, fileId).catch(() => undefined);
-      await deleteFile(current.accessToken, fileId).catch(() => undefined);
+      // Photo cleanup is best effort: a slow or failing Drive call must not keep the card from being removed.
+      if (wasShared) await bestEffort("Unsharing the card photo", (signal) => unshareAnyone(current.accessToken, fileId, signal));
+      await bestEffort("Deleting the card photo", (signal) => deleteFile(current.accessToken, fileId, signal));
     }
     const previous = photos.current.get(fileId);
     if (previous) URL.revokeObjectURL(previous);
