@@ -71,7 +71,7 @@ const cards: Card[] = [
   },
 ];
 
-function installDrive() {
+function installDrive(options: { hangDeletes?: boolean } = {}) {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const query = decodeURIComponent(url);
@@ -88,6 +88,7 @@ function installDrive() {
     if (url.includes("/permissions") && method === "GET") {
       return jsonResponse({ permissions: [{ id: "anyone-1", type: "anyone" }] });
     }
+    if (method === "DELETE" && options.hangDeletes) return new Promise<Response>(() => undefined);
     if (method === "DELETE") return new Response(null, { status: 204 });
     if (url.includes("uploadType=media") && method === "PATCH") return jsonResponse({ id: "col-1" });
     return jsonResponse({ error: { message: `unmocked ${method} ${url}` } }, 500);
@@ -139,5 +140,42 @@ describe("Drive bulk delete", () => {
     expect(patches).toHaveLength(1);
     const saved = JSON.parse(String(patches[0]?.[1]?.body)) as { cards: { id: string }[] };
     expect(saved.cards.map((card) => card.id)).toEqual(["c3"]);
+  });
+
+  it("removes the card even when Drive never answers the photo delete or unshare", async () => {
+    installDrive({ hangDeletes: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    sessionStorage.setItem(TOKEN_KEY, JSON.stringify({
+      accessToken: "test-token",
+      expiresAt: Date.now() + 60 * 60 * 1000,
+      email: "jeff@example.com",
+      name: "Jeff",
+    }));
+    render(<LibraryProvider><Grab /></LibraryProvider>);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("drive:3:"));
+    const shelf = library!;
+    vi.useFakeTimers();
+    try {
+      // c1 has a front photo and a shared back photo: three Drive calls that never resolve (permission delete, two file deletes).
+      const removal = shelf.deleteCard("c1");
+      const settled = vi.fn();
+      removal.then(settled, settled);
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(removal).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(library?.cards.map((card) => card.id)).toEqual(["c2", "c3"]));
+    const calls = vi.mocked(fetch).mock.calls;
+    const hung = calls.filter((call) => call[1]?.method === "DELETE");
+    expect(hung.length).toBeGreaterThanOrEqual(2);
+    expect(hung.every((call) => (call[1]?.signal as AbortSignal | undefined)?.aborted === true)).toBe(true);
+    const patches = calls.filter((call) => String(call[0]).includes("uploadType=media") && call[1]?.method === "PATCH");
+    expect(patches).toHaveLength(1);
+    const saved = JSON.parse(String(patches[0]?.[1]?.body)) as { cards: { id: string }[] };
+    expect(saved.cards.map((card) => card.id)).toEqual(["c2", "c3"]);
+    expect(warn).toHaveBeenCalled();
   });
 });

@@ -2,6 +2,9 @@ export const SAVE_TIMEOUT_MS = 15_000;
 /** A new photo can be large. Metadata edits stay on the short timer. */
 export const PHOTO_SAVE_TIMEOUT_MS = 120_000;
 
+/** Removing a card photo from Drive is cleanup. It gets the same short limit as a save, never longer. */
+export const CLEANUP_TIMEOUT_MS = SAVE_TIMEOUT_MS;
+
 export const SAVE_TOO_LONG = "Saving took too long. Check your connection and tap Save card again. Your edits are still on this screen.";
 
 /** Rejects when `promise` does not settle in time, even if that promise never resolves. */
@@ -50,4 +53,22 @@ export function withAbortDeadline<T>(work: (signal: AbortSignal) => Promise<T>, 
       (error: unknown) => finish(() => reject(controller.signal.aborted ? new Error(message) : error)),
     );
   });
+}
+
+/**
+ * Runs optional cleanup that must never block the user: it is aborted when it takes longer than `ms`, and a failure or
+ * timeout is logged and ignored. Resolves to true when the work finished, false when it failed or timed out.
+ */
+export async function bestEffort(
+  label: string,
+  work: (signal: AbortSignal) => Promise<unknown>,
+  ms = CLEANUP_TIMEOUT_MS,
+): Promise<boolean> {
+  try {
+    await withAbortDeadline(work, ms, `${label} took too long`);
+    return true;
+  } catch (reason) {
+    console.warn(`${label} skipped:`, reason instanceof Error ? reason.message : reason);
+    return false;
+  }
 }

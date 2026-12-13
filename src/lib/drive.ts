@@ -169,8 +169,8 @@ export async function downloadFile(token: string, id: string, signal?: AbortSign
   return response.blob();
 }
 
-export async function deleteFile(token: string, id: string): Promise<void> {
-  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${id}`, { method: "DELETE" });
+export async function deleteFile(token: string, id: string, signal?: AbortSignal): Promise<void> {
+  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${id}`, { method: "DELETE", signal });
   if (!response.ok && response.status !== 404) throw new Error(await googleMessage(response));
 }
 
@@ -186,14 +186,15 @@ export async function shareAnyone(token: string, fileId: string): Promise<void> 
   throw new Error(message);
 }
 
-export async function unshareAnyone(token: string, fileId: string): Promise<void> {
-  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?fields=permissions(id,type)`);
+export async function unshareAnyone(token: string, fileId: string, signal?: AbortSignal): Promise<void> {
+  const response = await authed(token, `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?fields=permissions(id,type)`, { signal });
   if (!response.ok) throw new Error(await googleMessage(response));
   const json = (await response.json()) as { permissions?: { id: string; type: string }[] };
   for (const permission of json.permissions ?? []) {
     if (permission.type !== "anyone") continue;
     const removed = await authed(token, `https://www.googleapis.com/drive/v3/files/${fileId}/permissions/${permission.id}`, {
       method: "DELETE",
+      signal,
     });
     if (!removed.ok && removed.status !== 404) throw new Error(await googleMessage(removed));
   }
